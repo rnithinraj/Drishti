@@ -16,3 +16,6 @@ project(':capacitor-app-launcher').projectDir = new File('../node_modules/@capac
 
 include ':capacitor-geolocation'
 project(':capacitor-geolocation').projectDir = new File('../node_modules/@capacitor/geolocation/android')
+
+include ':capacitor-screen-reader'
+project(':capacitor-screen-reader').projectDir = new File('../node_modules/@capacitor/screen-reader/android')

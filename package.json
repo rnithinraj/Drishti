@@ -1,6 +1,6 @@
 {
   "name": "drishti",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Drishti - AI eyes for blind people (EN/HI/TA)",
   "scripts": {
@@ -13,7 +13,8 @@
     "@capacitor/android": "8.3.8",
     "@capacitor/app-launcher": "^8.0.1",
     "@capacitor/core": "8.3.8",
-    "@capacitor/geolocation": "^8.2.6"
+    "@capacitor/geolocation": "^8.2.6",
+    "@capacitor/screen-reader": "^8.0.1"
   },
   "devDependencies": {
     "@capacitor/cli": "8.3.8"

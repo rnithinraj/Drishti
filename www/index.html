@@ -2,119 +2,152 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<title>Drishti – AI Eyes</title>
+<title>Drishti</title>
 <style>
-  :root { --yellow:#FFD600; --bg:#000; --fg:#fff; --dim:#9a9a9a; }
-  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
-  html,body { height:100%; background:var(--bg); color:var(--fg);
-    font-family: system-ui, "Noto Sans", "Noto Sans Tamil", "Noto Sans Devanagari", sans-serif; }
-  body { display:flex; flex-direction:column; height:100dvh; overflow:hidden; }
+  :root {
+    --gold:#FFC83D; --gold-dim:rgba(255,200,61,.18);
+    --ink:#FFFFFF; --mute:#A7A7A7; --line:rgba(255,255,255,.14);
+    --red:#FF4D4D; --teal:#3DDCC0; --green:#5BE37D;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
+  html, body { height:100%; background:#000; color:var(--ink); overscroll-behavior:none;
+    font-family: "Noto Sans", "Noto Sans Tamil", "Noto Sans Devanagari", system-ui, sans-serif; }
+  body { height:100dvh; overflow:hidden; position:relative; }
 
-  /* Top bar: language + settings */
-  .top { display:flex; gap:6px; padding:8px; }
-  .lang { flex:1; font-size:20px; font-weight:700; padding:14px 4px; border-radius:12px;
-    border:3px solid #444; background:#111; color:var(--fg); }
-  .lang[aria-pressed="true"] { border-color:var(--yellow); background:var(--yellow); color:#000; }
-  .gear { width:60px; font-size:26px; border-radius:12px; border:3px solid #444; background:#111; color:var(--fg); }
+  /* Live camera as a soft background (for low vision & helpers) */
+  #video { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:0; }
+  .shade { position:fixed; inset:0; z-index:1;
+    background: radial-gradient(ellipse at 50% 42%, rgba(0,0,0,.55) 0%, rgba(0,0,0,.82) 60%, rgba(0,0,0,.94) 100%); }
 
-  /* Camera area = big tap target */
-  .cam { position:relative; flex:1; min-height:0; margin:0 8px; border-radius:16px; overflow:hidden;
-    border:3px solid #333; background:#111; }
-  video { width:100%; height:100%; object-fit:cover; display:block; }
-  .tapHint { position:absolute; inset:auto 0 0 0; padding:10px; text-align:center; font-size:18px;
-    background:linear-gradient(transparent, rgba(0,0,0,.85)); }
-  .busy { position:absolute; inset:0; display:none; align-items:center; justify-content:center;
-    background:rgba(0,0,0,.55); font-size:28px; font-weight:800; color:var(--yellow); }
-  .busy.on { display:flex; }
+  /* Top bar */
+  .top { position:fixed; top:0; left:0; right:0; z-index:5; display:flex; align-items:center; gap:10px;
+    padding: calc(env(safe-area-inset-top) + 14px) 16px 10px; }
+  .brand { font-weight:800; letter-spacing:.32em; font-size:15px; color:var(--gold); }
+  .pills { display:flex; gap:8px; margin-left:auto; }
+  .pill { font-size:15px; font-weight:700; padding:7px 12px; border-radius:999px;
+    background:rgba(255,255,255,.08); border:1px solid var(--line); color:var(--ink); white-space:nowrap; }
+  .pill.talk { background:rgba(255,77,77,.18); border-color:var(--red); }
+  .pill.walk { background:rgba(61,220,192,.16); border-color:var(--teal); }
+  #gearBtn { width:44px; height:44px; border-radius:50%; border:1px solid var(--line); background:rgba(255,255,255,.06);
+    color:var(--mute); font-size:20px; }
 
-  /* Answer text (for low-vision / helper) */
-  .status { margin:8px; padding:12px; min-height:56px; max-height:18vh; overflow:auto;
-    border-radius:12px; background:#111; font-size:22px; line-height:1.35; }
+  /* Whole-screen gesture pad */
+  #pad { position:fixed; inset:0; z-index:3; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    padding: 90px 22px 150px; touch-action:none; }
 
-  /* Action buttons */
-  .grid { display:grid; grid-template-columns:1fr 1fr; gap:7px; padding:0 8px 8px; }
-  .act { min-height:60px; border-radius:16px; border:none; font-size:20px; font-weight:800;
-    display:flex; align-items:center; justify-content:center; gap:10px; color:#000; }
-  .act span { font-size:26px; }
-  .a1 { background:var(--yellow); }
-  .a2 { background:#4FC3F7; }
-  .a3 { background:#81C784; }
-  .a4 { background:#FF8A65; }
-  .a5 { background:#FFF59D; }
-  .a6 { background:#CE93D8; }
-  .a7 { background:#80CBC4; }
-  .wide { grid-column: span 2; }
-  .a7.live { background:#E53935; color:#fff; animation:pulse 1.4s infinite; }
-  .row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:0 8px 10px; }
-  .sm { min-height:56px; border-radius:14px; border:3px solid #555; background:#1a1a1a; color:#fff;
-    font-size:20px; font-weight:700; }
-  .a4.live { background:#E53935; color:#fff; animation:pulse 1.4s infinite; }
-  @keyframes pulse { 50% { box-shadow:0 0 0 8px rgba(229,57,53,.35); } }
-  .act:active, .sm:active, .lang:active { transform:scale(.97); }
+  /* Centre orb */
+  .orb { position:relative; width:min(46vw,210px); height:min(46vw,210px); margin-bottom:26px; }
+  .orb .ring { position:absolute; inset:0; border-radius:50%; border:3px solid var(--gold);
+    box-shadow:0 0 0 10px var(--gold-dim), 0 0 60px rgba(255,200,61,.25) inset; transition:all .3s; }
+  .orb .core { position:absolute; inset:16%; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    background:radial-gradient(circle at 40% 35%, #2a2a2a, #0b0b0b 70%); font-size:min(16vw,72px); color:var(--gold); }
+  .orb[data-state="thinking"] .ring { border-style:dashed; animation:spin 1.6s linear infinite; }
+  .orb[data-state="speaking"] .ring { border-color:var(--green); box-shadow:0 0 0 10px rgba(91,227,125,.16); animation:breathe 1.1s ease-in-out infinite; }
+  .orb[data-state="listening"] .ring { border-color:var(--red); box-shadow:0 0 0 10px rgba(255,77,77,.18); animation:pulse 1.2s ease-in-out infinite; }
+  .orb[data-state="walking"] .ring { border-color:var(--teal); box-shadow:0 0 0 10px rgba(61,220,192,.16); animation:pulse 2s ease-in-out infinite; }
+  .orb[data-state="error"] .ring { border-color:var(--red); }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @keyframes pulse { 50% { transform:scale(1.07); opacity:.75; } }
+  @keyframes breathe { 50% { transform:scale(1.04); } }
 
-  /* Settings dialog */
-  dialog { margin:auto; width:92vw; max-width:480px; border:none; border-radius:16px; padding:20px;
-    background:#1b1b1b; color:#fff; }
-  dialog::backdrop { background:rgba(0,0,0,.8); }
-  dialog h2 { font-size:22px; margin-bottom:12px; }
-  dialog label { display:block; font-size:17px; margin:14px 0 6px; }
-  dialog input, dialog select { width:100%; font-size:18px; padding:12px; border-radius:10px;
-    border:2px solid #555; background:#000; color:#fff; }
-  dialog small { display:block; color:var(--dim); font-size:14px; margin-top:6px; line-height:1.4; }
-  dialog a { color:var(--yellow); }
-  .dlgBtns { display:flex; gap:10px; margin-top:20px; }
-  .dlgBtns button { flex:1; font-size:19px; font-weight:800; padding:14px; border-radius:12px; border:none; }
-  .save { background:var(--yellow); color:#000; }
-  .cancel { background:#333; color:#fff; }
+  /* Answer text */
+  #status { max-width:640px; width:100%; max-height:34vh; overflow:auto; text-align:center;
+    font-size:26px; line-height:1.4; font-weight:600; white-space:pre-line; text-shadow:0 2px 12px #000; }
+
+  /* Gesture hints */
+  #hints { position:fixed; left:12px; right:12px; bottom:calc(env(safe-area-inset-bottom) + 14px); z-index:4;
+    text-align:center; font-size:14px; line-height:1.75; color:var(--mute); white-space:pre-line;
+    padding:10px 12px; border-top:1px solid var(--line); pointer-events:none; }
+
+  /* Buttons mode (TalkBack) */
+  #btnGrid { position:fixed; left:0; right:0; bottom:0; z-index:6; display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;
+    padding:12px 12px calc(env(safe-area-inset-bottom) + 14px); background:linear-gradient(transparent, rgba(0,0,0,.92) 18%); }
+  #btnGrid[hidden] { display:none; }
+  .k { min-height:92px; border-radius:20px; border:2px solid var(--line); background:rgba(20,20,20,.92); color:var(--ink);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; font-weight:800; font-size:17px; }
+  .k .ic { font-size:30px; line-height:1; }
+  .k.primary { background:var(--gold); color:#000; border-color:var(--gold); }
+  .k.live { background:var(--red); color:#fff; border-color:var(--red); }
+  .k:active { transform:scale(.97); }
+  body.buttons #pad { padding-bottom:340px; }
+  body.buttons .orb { width:min(30vw,130px); height:min(30vw,130px); margin-bottom:14px; }
+  body.buttons #status { font-size:22px; max-height:22vh; }
+
+  /* Settings (helper) */
+  dialog { margin:auto; width:94vw; max-width:480px; max-height:92dvh; border:1px solid var(--line); border-radius:22px;
+    padding:22px; background:#121212; color:#fff; user-select:text; -webkit-user-select:text; }
+  dialog::backdrop { background:rgba(0,0,0,.85); }
+  dialog h2 { font-size:22px; margin-bottom:4px; color:var(--gold); }
+  dialog .sub { color:var(--mute); font-size:14px; margin-bottom:8px; }
+  dialog label { display:block; font-size:16px; font-weight:600; margin:16px 0 6px; }
+  dialog input[type=text], dialog input[type=password], dialog select { width:100%; font-size:17px; padding:13px; border-radius:12px;
+    border:1px solid #3a3a3a; background:#000; color:#fff; user-select:text; -webkit-user-select:text; }
+  dialog .row { display:flex; align-items:center; gap:12px; margin-top:16px; font-size:16px; }
+  dialog .row input { width:24px; height:24px; accent-color:var(--gold); }
+  dialog small { display:block; color:var(--mute); font-size:13px; margin-top:6px; line-height:1.45; }
+  dialog a { color:var(--gold); }
+  .dlgBtns { display:flex; gap:10px; margin-top:22px; }
+  .dlgBtns button { flex:1; font-size:18px; font-weight:800; padding:15px; border-radius:14px; border:none; }
+  .save { background:var(--gold); color:#000; }
+  .cancel { background:#2a2a2a; color:#fff; }
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
 </style>
 </head>
-<body>
+<body class="gesture">
 
-<div class="top" role="group" aria-label="Language">
-  <button class="lang" data-lang="en" aria-pressed="true">English</button>
-  <button class="lang" data-lang="hi" aria-pressed="false">हिंदी</button>
-  <button class="lang" data-lang="ta" aria-pressed="false">தமிழ்</button>
-  <button class="gear" id="gearBtn" aria-label="Settings">⚙️</button>
-</div>
+<video id="video" autoplay playsinline muted aria-hidden="true"></video>
+<div class="shade" aria-hidden="true"></div>
 
-<div class="cam" id="camArea" role="button" tabindex="0" aria-label="Tap to hear what is in front">
-  <video id="video" autoplay playsinline muted></video>
-  <div class="tapHint" id="tapHint">Tap here to hear what is in front</div>
-  <div class="busy" id="busy">…</div>
-</div>
+<header class="top">
+  <div class="brand" aria-hidden="true">DRISHTI</div>
+  <div class="pills" aria-hidden="true">
+    <span class="pill" id="langPill">English</span>
+    <span class="pill" id="modePill">● Ready</span>
+  </div>
+  <button id="gearBtn" aria-label="Settings, for helper">⚙</button>
+</header>
 
-<div class="status" id="status" aria-live="polite">Starting…</div>
+<main id="pad" role="application" aria-label="Drishti">
+  <div class="orb" id="orb" data-state="idle" aria-hidden="true">
+    <div class="ring"></div>
+    <div class="core" id="orbIcon">👁</div>
+  </div>
+  <div id="status" aria-live="off">…</div>
+</main>
 
-<div class="grid">
-  <button class="act a1" id="bDescribe"><span>👁️</span><b>Look</b></button>
-  <button class="act a5" id="bDetail"><span>🔎</span><b>Detail</b></button>
-  <button class="act a2" id="bRead"><span>📖</span><b>Read</b></button>
-  <button class="act a3" id="bMoney"><span>💵</span><b>Money</b></button>
-  <button class="act a6" id="bWhere"><span>📍</span><b>Where</b></button>
-  <button class="act a7" id="bWalk" aria-pressed="false"><span>🚶</span><b>Walk</b></button>
-  <button class="act a4 wide" id="bAsk" aria-pressed="false"><span>💬</span><b>Talk</b></button>
-</div>
-<div class="row2">
-  <button class="sm" id="bRepeat">🔁 Repeat</button>
-  <button class="sm" id="bStop">⏹ Stop</button>
-</div>
+<div id="hints" aria-hidden="true"></div>
+
+<nav id="btnGrid" hidden aria-label="Drishti buttons">
+  <button class="k primary" id="kLook"><span class="ic"></span><span class="tx"></span></button>
+  <button class="k" id="kTalk"><span class="ic"></span><span class="tx"></span></button>
+  <button class="k" id="kRead"><span class="ic"></span><span class="tx"></span></button>
+  <button class="k" id="kWhere"><span class="ic"></span><span class="tx"></span></button>
+  <button class="k" id="kDetail"><span class="ic"></span><span class="tx"></span></button>
+  <button class="k" id="kWalk"><span class="ic"></span><span class="tx"></span></button>
+  <button class="k" id="kRepeat"><span class="ic"></span><span class="tx"></span></button>
+  <button class="k" id="kStop"><span class="ic"></span><span class="tx"></span></button>
+  <button class="k" id="kLang"><span class="ic"></span><span class="tx"></span></button>
+</nav>
 
 <canvas id="canvas" class="sr" aria-hidden="true"></canvas>
 
 <dialog id="settings">
   <h2 id="setTitle">Settings</h2>
+  <div class="sub">For a helper to set up once.</div>
+
   <label for="apiKey">Gemini API key</label>
   <input id="apiKey" type="password" autocomplete="off" placeholder="Paste key here">
   <small>Free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Saved only on this phone.</small>
 
-  <label for="model">AI model</label>
-  <input id="model" type="text" autocomplete="off">
-  <small>Default <b>gemini-flash-latest</b> always points to Google's newest Flash model.</small>
+  <label for="langSel">Language</label>
+  <select id="langSel">
+    <option value="en">English</option>
+    <option value="hi">हिंदी (Hindi)</option>
+    <option value="ta">தமிழ் (Tamil)</option>
+  </select>
 
   <label for="rate">Speaking speed</label>
   <select id="rate">
@@ -122,6 +155,20 @@
     <option value="0.95">Normal</option>
     <option value="1.15">Fast</option>
   </select>
+
+  <label for="uiMode">Control style</label>
+  <select id="uiMode">
+    <option value="auto">Automatic (TalkBack → buttons)</option>
+    <option value="gestures">Gestures (whole screen)</option>
+    <option value="buttons">Big buttons</option>
+  </select>
+
+  <div class="row"><input type="checkbox" id="volKeys"><label for="volKeys" style="margin:0">Volume buttons control the app (Up = Talk, Down = Look)</label></div>
+  <small>When on, phone volume is changed from the phone's settings, not the buttons.</small>
+
+  <label for="model">AI model</label>
+  <input id="model" type="text" autocomplete="off">
+  <small>Default <b>gemini-flash-latest</b>. Backup models are used automatically when busy.</small>
 
   <div class="dlgBtns">
     <button class="cancel" id="setCancel">Cancel</button>
@@ -131,7 +178,7 @@
 
 <script>
 /* ============================================================
-   Drishti – AI Eyes  (v1.4)
+   Drishti – AI Eyes  (v2.0)
    Camera → Gemini Vision → spoken answer in EN / HI / TA
    + hands-free conversation mode with memory
    ============================================================ */
@@ -255,7 +302,7 @@ OUTPUT FORMAT: return ONLY this JSON, nothing else:
 
 const TASKS = {
   look:  'What is in front of me now? Most important thing first.',
-  read:  'Read out the text you see (sign, label, letter, medicine, bill, screen). If it is long, give the main points only. If no text, say so and how to move the phone.',
+  read:  'Read out the text you see (sign, label, letter, medicine, bill, screen). If it is long, give the main points only. If instead you see Indian money (notes or coins), tell each value and the total. If no text or money, say so and how to move the phone.',
   detail: 'Describe this scene in FULL DETAIL in this order: 1) indoor or outdoor and what kind of place; 2) day or night, light, weather (sunny, cloudy, rain) and season (use CONTEXT time too); 3) main colours; 4) people: how many, how far, what they are doing, dress colours (do not guess who they are); 5) vehicles and animals; 6) road or path: straight or turning left or right, junction, footpath, zebra crossing, traffic signal and its colour, sign boards; 7) which direction the camera faces (from CONTEXT); 8) any danger. Up to 9 short sentences.',
   where: 'Where am I? Using CONTEXT and the photo, tell: the area and road name, which way I am facing, if I am standing or moving, and the 2 or 3 closest useful places (bus stop, shop, temple, hospital, ATM) with distance and direction. If location is not available, say so and describe the place from the photo.',
   walk: (prev) => `WALK MODE (live view while walking). What you said recently: "${prev}". Tell ONLY what is new or important now: danger, steps, hole, vehicle coming, road turning left or right, junction, traffic signal colour, a useful place very close. 1 or 2 very short sentences. Do not repeat what you said recently. If nothing important changed, return "reply" as an empty string.`,
@@ -285,7 +332,7 @@ let talkMode = false;
 let recog = null;
 let missCount = 0;
 
-const video = $('video'), canvas = $('canvas'), statusEl = $('status'), busyEl = $('busy');
+const video = $('video'), canvas = $('canvas'), statusEl = $('status');
 
 // ---------- Speech output ----------
 let voices = [];
@@ -330,7 +377,8 @@ let speakToken = 0;
 function sayQueue(items, displayText, onDone) {
   if (displayText !== null) statusEl.textContent = displayText || items.map(i => i.text).join('\n');
   const my = ++speakToken;
-  const finish = () => { if (my === speakToken && onDone) { const f = onDone; onDone = null; f(); } };
+  setOrb('speaking');
+  const finish = () => { if (my !== speakToken) return; if (orbState === 'speaking') setOrb(baseState()); if (onDone) { const f = onDone; onDone = null; f(); } };
 
   if (NATIVE && NP.TextToSpeech) {
     const rate = parseFloat(store.get('rate', '0.95'));
@@ -448,8 +496,8 @@ async function askAI(question, onDone, opts = {}) {
   if (Date.now() - lastTurnAt > MEMORY_MS) history = [];
 
   busy = true;
-  if (!opts.walk) { buzz(60); busyEl.textContent = T[lang].thinking; busyEl.classList.add('on'); }
-  if (!talkMode && !opts.walk) say(T[lang].looking);
+  if (!opts.walk) { EAR.shutter(); setOrb('thinking'); statusEl.textContent = T[lang].thinking; }
+  
   if (opts.where) {
     if (!loc) statusEl.textContent = T[lang].noGps;
     await Promise.race([refreshPlace(true), wait(7000)]);
@@ -487,13 +535,13 @@ async function askAI(question, onDone, opts = {}) {
       lines.push((items.length > 1 ? '➡️ ' : '') + r);
     }
     if (!items.length) {
-      if (opts.walk) { busy = false; busyEl.classList.remove('on'); onDone && onDone(); return; } // nothing new
+      if (opts.walk) { busy = false; setOrb(baseState()); onDone && onDone(); return; } // nothing new
       throw new Error('empty');
     }
     if (opts.walk) {
       walkPrev.push(items.map(i => i.text).join(' '));
       lastAnswer = lines.join('\n'); lastQueue = items;
-      busy = false; busyEl.classList.remove('on'); buzz(40);
+      busy = false; EAR.ready();
       sayQueue(items, lastAnswer, onDone);
       return;
     }
@@ -506,8 +554,8 @@ async function askAI(question, onDone, opts = {}) {
 
     lastAnswer = lines.join('\n');
     lastQueue = items;
-    buzz([40, 60, 40]);
-    busy = false; busyEl.classList.remove('on');
+    EAR.ready();
+    busy = false;
     if (action === 'navigate' && dest) {
       if (talkMode) endTalk(false);
       if (walkMode) endWalk(false);
@@ -517,8 +565,8 @@ async function askAI(question, onDone, opts = {}) {
     sayQueue(items, lastAnswer, onDone);
   } catch (e) {
     console.log('AI error', e);
-    buzz(300);
-    busy = false; busyEl.classList.remove('on');
+    EAR.error(); setOrb('error');
+    busy = false;
     const kind = e.kind || 'other';
     if (opts.walk && kind === 'busy') { statusEl.textContent = T[lang].retrying; setTimeout(() => onDone && onDone(), 4000); return; }
     if (opts.walk) endWalk(false);
@@ -707,12 +755,6 @@ async function openMaps(dest) {
 
 // ---------- Walk mode (live, like video) ----------
 let walkMode = false, walkPrev = [];
-function setWalkUI() {
-  const b = $('bWalk');
-  b.classList.toggle('live', walkMode);
-  b.querySelector('b').textContent = walkMode ? T[lang].walkOn : T[lang].walk;
-  b.setAttribute('aria-pressed', walkMode);
-}
 function startWalk() {
   if (!store.get('key', '')) { say(T[lang].noKey); openSettings(); return; }
   if (talkMode) endTalk(false);
@@ -736,12 +778,6 @@ function stopListening() {
   if (NATIVE && NP.SpeechRecognition) { try { NP.SpeechRecognition.stop(); } catch {} }
 }
 
-function setTalkUI() {
-  const b = $('bAsk');
-  b.classList.toggle('live', talkMode);
-  b.querySelector('b').textContent = talkMode ? T[lang].talkOn : T[lang].talk;
-  b.setAttribute('aria-pressed', talkMode);
-}
 
 function isStopWord(text) {
   const t = text.toLowerCase().replace(/[.,!?।]/g, '').trim();
@@ -766,7 +802,7 @@ function heardNothing() {
 }
 
 async function listenNative() {
-  beep(); buzz(50);
+  EAR.listen(); setOrb('listening');
   statusEl.textContent = T[lang].listening;
   try {
     const r = await NP.SpeechRecognition.start({
@@ -811,7 +847,7 @@ function listen() {
     setTimeout(listen, 300);   // silent – keep listening
   };
 
-  beep(); buzz(50);
+  EAR.listen(); setOrb('listening');
   statusEl.textContent = T[lang].listening;
   try { recog.start(); } catch (e) { console.log(e); }
 }
@@ -839,92 +875,311 @@ function endTalk(announce) {
   if (announce) say(T[lang].talkEnd);
 }
 
-// ---------- Language ----------
-function applyLang(announce) {
-  const t = T[lang];
+// ---------- Extra words for v2 (gestures, help, modes) ----------
+const T2 = {
+  en: {
+    langName: 'English', ready: 'Ready', modeTalk: 'Talking', modeWalk: 'Walking',
+    welcome2: 'Drishti ready. Tap to look. Double tap to talk. Hold two fingers for help.',
+    welcomeBtn: 'Drishti ready. Buttons mode for TalkBack. Volume up to talk, volume down to look.',
+    help: 'Help. Tap once: look. Tap two times: talk. Tap three times: repeat. Swipe up: read text or money. Swipe down: where am I. Swipe right: full detail. Swipe left: change language. Press and hold: walk mode. Tap with two fingers: stop. Volume up: talk. Volume down: look. Hold two fingers to hear this again.',
+    helpBtn: 'Buttons mode. Buttons are: Look, Talk, Read, Where, Detail, Walk, Repeat, Stop, and Language. Volume up: talk. Volume down: look.',
+    hints: 'Tap · Look   ·   2 taps · Talk   ·   3 taps · Repeat\n↑ Read   ·   ↓ Where   ·   → Detail   ·   ← Language\nHold · Walk   ·   2 fingers · Stop   ·   Hold 2 fingers · Help',
+    gearHint: 'Settings are for a helper. Press and hold for 2 seconds.',
+    kLook: 'Look', kTalk: 'Talk', kRead: 'Read', kWhere: 'Where', kDetail: 'Detail', kWalk: 'Walk',
+    kRepeat: 'Repeat', kStop: 'Stop', kLang: 'Language'
+  },
+  hi: {
+    langName: 'हिंदी', ready: 'तैयार', modeTalk: 'बातचीत', modeWalk: 'चल रहे हैं',
+    welcome2: 'दृष्टि तैयार है। देखने के लिए एक बार छुएँ। बात करने के लिए दो बार छुएँ। मदद के लिए दो उँगलियाँ दबाकर रखें।',
+    welcomeBtn: 'दृष्टि तैयार है। TalkBack के लिए बटन मोड। वॉल्यूम ऊपर से बात करें, वॉल्यूम नीचे से देखें।',
+    help: 'मदद। एक बार छुएँ: देखो। दो बार: बात करो। तीन बार: फिर से सुनो। ऊपर सरकाएँ: लिखा हुआ या पैसे पढ़ो। नीचे सरकाएँ: मैं कहाँ हूँ। दाएँ सरकाएँ: पूरा विवरण। बाएँ सरकाएँ: भाषा बदलो। दबाकर रखें: चलने का मोड। दो उँगलियों से छुएँ: रुको। वॉल्यूम ऊपर: बात करो। वॉल्यूम नीचे: देखो। यह मदद फिर सुनने के लिए दो उँगलियाँ दबाकर रखें।',
+    helpBtn: 'बटन मोड। बटन हैं: देखो, बात करो, पढ़ो, मैं कहाँ, पूरा देखो, चलो, फिर से, रुको, और भाषा। वॉल्यूम ऊपर: बात करो। वॉल्यूम नीचे: देखो।',
+    hints: 'छुएँ · देखो   ·   2 बार · बात   ·   3 बार · फिर से\n↑ पढ़ो   ·   ↓ मैं कहाँ   ·   → पूरा   ·   ← भाषा\nदबाकर रखें · चलो   ·   2 उँगली · रुको',
+    gearHint: 'सेटिंग मददगार के लिए है। 2 सेकंड दबाकर रखें।',
+    kLook: 'देखो', kTalk: 'बात करो', kRead: 'पढ़ो', kWhere: 'मैं कहाँ', kDetail: 'पूरा देखो', kWalk: 'चलो',
+    kRepeat: 'फिर से', kStop: 'रुको', kLang: 'भाषा'
+  },
+  ta: {
+    langName: 'தமிழ்', ready: 'தயார்', modeTalk: 'பேச்சு', modeWalk: 'நடை',
+    welcome2: 'திருஷ்டி தயார். பார்க்க ஒரு முறை தொடுங்கள். பேச இரண்டு முறை தொடுங்கள். உதவிக்கு இரண்டு விரலால் அழுத்தி பிடியுங்கள்.',
+    welcomeBtn: 'திருஷ்டி தயார். TalkBack க்கு பட்டன் முறை. வால்யூம் மேல்: பேசு. வால்யூம் கீழ்: பார்.',
+    help: 'உதவி. ஒரு முறை தொடுங்கள்: பார். இரண்டு முறை: பேசு. மூன்று முறை: மீண்டும் சொல். மேலே தள்ளுங்கள்: எழுத்து அல்லது பணம் படி. கீழே தள்ளுங்கள்: நான் எங்கே. வலது பக்கம் தள்ளுங்கள்: முழு விவரம். இடது பக்கம் தள்ளுங்கள்: மொழி மாற்று. அழுத்தி பிடியுங்கள்: நடை முறை. இரண்டு விரலால் தொடுங்கள்: நிறுத்து. வால்யூம் மேல்: பேசு. வால்யூம் கீழ்: பார். இதை மீண்டும் கேட்க இரண்டு விரலால் அழுத்தி பிடியுங்கள்.',
+    helpBtn: 'பட்டன் முறை. பட்டன்கள்: பார், பேசு, படி, நான் எங்கே, முழு விவரம், நட, மீண்டும், நிறுத்து, மொழி. வால்யூம் மேல்: பேசு. வால்யூம் கீழ்: பார்.',
+    hints: 'தொடு · பார்   ·   2 முறை · பேசு   ·   3 முறை · மீண்டும்\n↑ படி   ·   ↓ நான் எங்கே   ·   → முழு   ·   ← மொழி\nஅழுத்தி பிடி · நட   ·   2 விரல் · நிறுத்து',
+    gearHint: 'செட்டிங்ஸ் உதவியாளருக்கு. 2 வினாடி அழுத்தி பிடியுங்கள்.',
+    kLook: 'பார்', kTalk: 'பேசு', kRead: 'படி', kWhere: 'நான் எங்கே', kDetail: 'முழு விவரம்', kWalk: 'நட',
+    kRepeat: 'மீண்டும்', kStop: 'நிறுத்து', kLang: 'மொழி'
+  }
+};
+
+// ---------- Look of the centre orb ----------
+// idle | thinking | speaking | listening | walking | error
+let orbState = 'idle';
+function setOrb(s) {
+  orbState = s;
+  const o = $('orb'); if (!o) return;
+  o.dataset.state = s;
+  const icon = { idle: '👁', thinking: '⋯', speaking: '🔊', listening: '🎤', walking: '🚶', error: '!' }[s] || '👁';
+  $('orbIcon').textContent = icon;
+}
+function baseState() { return walkMode ? 'walking' : talkMode ? 'listening' : 'idle'; }
+
+// ---------- Sounds (earcons) ----------
+function unlockAudio() {
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch {}
+}
+function tones(list) { // list of [freq, ms]
+  try {
+    unlockAudio(); if (!actx) return;
+    let t = actx.currentTime;
+    list.forEach(([f, ms]) => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'sine'; o.frequency.value = f; o.connect(g); g.connect(actx.destination);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.18, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
+      o.start(t); o.stop(t + ms / 1000 + 0.02); t += ms / 1000 + 0.03;
+    });
+  } catch {}
+}
+const EAR = {
+  shutter: () => { tones([[1200, 40], [800, 40]]); buzz(40); },
+  ready:   () => { tones([[660, 90], [990, 120]]); buzz([30, 50, 30]); },
+  listen:  () => { tones([[523, 80], [784, 120]]); buzz(50); },
+  error:   () => { tones([[220, 300]]); buzz(350); },
+  mode:    () => { tones([[880, 70], [880, 70]]); buzz([20, 40, 20]); },
+  tick:    () => { tones([[1500, 25]]); buzz(15); }
+};
+
+// ---------- UI mode: gestures or buttons (TalkBack) ----------
+let buttonMode = false;
+async function decideMode() {
+  const pref = store.get('uiMode', 'auto');
+  let sr = false;
+  if (pref === 'auto' && NATIVE && NP.ScreenReader) {
+    try { sr = !!(await NP.ScreenReader.isEnabled()).value; } catch {}
+  }
+  setButtonMode(pref === 'buttons' || (pref === 'auto' && sr));
+}
+function setButtonMode(on) {
+  buttonMode = on;
+  document.body.classList.toggle('buttons', on);
+  document.body.classList.toggle('gesture', !on);
+  $('pad').setAttribute('aria-hidden', on ? 'true' : 'false');
+  $('btnGrid').hidden = !on;
+  $('hints').hidden = on;
+}
+
+function refreshLabels() {
+  const t = T[lang], u = T2[lang];
   document.documentElement.lang = lang;
-  document.querySelectorAll('.lang').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === lang));
-  $('bDescribe').querySelector('b').textContent = t.look;
-  $('bRead').querySelector('b').textContent = t.read;
-  $('bMoney').querySelector('b').textContent = t.money;
-  $('bDetail').querySelector('b').textContent = t.detail;
-  $('bWhere').querySelector('b').textContent = t.where;
-  setTalkUI(); setWalkUI();
-  place.t = 0; // fetch address again in the new language
-  $('bRepeat').textContent = t.repeat;
-  $('bStop').textContent = t.stop;
-  $('tapHint').textContent = t.tapHint;
-  $('camArea').setAttribute('aria-label', t.tapHint);
+  $('langPill').textContent = u.langName;
+  $('modePill').textContent = walkMode ? '🚶 ' + u.modeWalk : talkMode ? '🎤 ' + u.modeTalk : '● ' + u.ready;
+  $('modePill').className = 'pill ' + (walkMode ? 'walk' : talkMode ? 'talk' : '');
+  $('hints').textContent = u.hints;
+  $('pad').setAttribute('aria-label', u.help);
+  const set = (id, icon, txt) => { const b = $(id); b.querySelector('.ic').textContent = icon; b.querySelector('.tx').textContent = txt; b.setAttribute('aria-label', txt); };
+  set('kLook', '👁', u.kLook);
+  set('kTalk', talkMode ? '⏹' : '💬', talkMode ? t.talkOn : u.kTalk);
+  set('kRead', '📖', u.kRead);
+  set('kWhere', '📍', u.kWhere);
+  set('kDetail', '🔎', u.kDetail);
+  set('kWalk', walkMode ? '⏹' : '🚶', walkMode ? t.walkOn : u.kWalk);
+  set('kRepeat', '🔁', u.kRepeat);
+  set('kStop', '✋', u.kStop);
+  set('kLang', '🌐', u.langName); $('kLang').setAttribute('aria-label', u.kLang + ': ' + u.langName);
+  $('kTalk').classList.toggle('live', talkMode);
+  $('kWalk').classList.toggle('live', walkMode);
   $('setTitle').textContent = t.settings;
+}
+function setTalkUI() { refreshLabels(); setOrb(baseState()); }
+function setWalkUI() { refreshLabels(); setOrb(baseState()); }
+
+// ---------- Language ----------
+const LANGS = ['en', 'hi', 'ta'];
+function applyLang(announce) {
+  refreshLabels();
+  place.t = 0; // fetch address again in the new language
   if (announce) {
     const wasTalking = talkMode;
     stopListening();
-    say(t.switched, () => { if (wasTalking && talkMode) listen(); });
+    EAR.mode();
+    say(T[lang].switched, () => { if (wasTalking && talkMode) listen(); });
   }
 }
-document.querySelectorAll('.lang').forEach(b => b.addEventListener('click', () => {
-  lang = b.dataset.lang; store.set('lang', lang); buzz(40); applyLang(true);
-}));
+function nextLang() {
+  lang = LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length];
+  store.set('lang', lang); applyLang(true);
+}
 
-// ---------- Settings ----------
+// ---------- Settings (for a helper) ----------
 function openSettings() {
   $('apiKey').value = store.get('key', '');
   $('model').value = store.get('model', 'gemini-flash-latest');
   $('rate').value = store.get('rate', '0.95');
+  $('uiMode').value = store.get('uiMode', 'auto');
+  $('volKeys').checked = store.get('volKeys', '1') === '1';
+  $('langSel').value = lang;
   $('settings').showModal();
 }
-$('gearBtn').onclick = openSettings;
+function applyVolKeys() {
+  const on = store.get('volKeys', '1') === '1';
+  if (NATIVE && NP.VolumeKeys) { try { NP.VolumeKeys.setEnabled({ enabled: on }); } catch {} }
+}
 $('setCancel').onclick = () => $('settings').close();
-$('setSave').onclick = () => {
+$('setSave').onclick = async () => {
   store.set('key', $('apiKey').value.trim());
   store.set('model', $('model').value.trim() || 'gemini-flash-latest');
   store.set('rate', $('rate').value);
+  store.set('uiMode', $('uiMode').value);
+  store.set('volKeys', $('volKeys').checked ? '1' : '0');
+  lang = $('langSel').value; store.set('lang', lang);
   $('settings').close();
-  say(T[lang].welcome);
+  applyVolKeys(); await decideMode(); applyLang(false);
+  if (store.get('tutDone', '') !== '1') { store.set('tutDone', '1'); speakHelp(); }
+  else say(buttonMode ? T2[lang].welcomeBtn : T2[lang].welcome2);
 };
+// Gear: blind users may touch it by mistake, so it needs a 2-second hold (a tap only speaks a hint)
+(function gear() {
+  const g = $('gearBtn'); let t = null, opened = false;
+  const down = (e) => { e.preventDefault(); e.stopPropagation(); opened = false; t = setTimeout(() => { opened = true; EAR.mode(); openSettings(); }, 1800); };
+  const up = (e) => { e.preventDefault(); e.stopPropagation(); clearTimeout(t); if (!opened) say(T2[lang].gearHint); };
+  g.addEventListener('touchstart', down, { passive: false });
+  g.addEventListener('touchend', up, { passive: false });
+  g.addEventListener('click', (e) => { e.stopPropagation(); if (buttonMode || !('ontouchstart' in window)) openSettings(); });
+})();
 
-// ---------- Buttons ----------
-// In talk mode, button tasks also continue the conversation afterwards
+// ---------- Actions ----------
 function runTask(task, opts) {
   if (walkMode) endWalk(false);
   if (talkMode) stopListening();
   stopSpeaking();
   askAI(task, () => { if (talkMode) setTimeout(listen, 250); }, opts || {});
 }
-$('camArea').onclick = () => runTask(TASKS.look);
-$('bDescribe').onclick = () => runTask(TASKS.look);
-$('bRead').onclick = () => runTask(TASKS.read);
-$('bMoney').onclick = () => runTask(TASKS.money);
-$('bDetail').onclick = () => runTask(TASKS.detail);
-$('bWhere').onclick = () => runTask(TASKS.where, { where: true });
-$('bWalk').onclick = () => walkMode ? endWalk(true) : startWalk();
-$('bAsk').onclick = () => talkMode ? endTalk(true) : startTalk();
-$('bRepeat').onclick = () => lastQueue.length
-  ? sayQueue(lastQueue, lastAnswer, () => { if (talkMode) listen(); })
-  : say(T[lang].nothing);
-$('bStop').onclick = () => { stopSpeaking(); if (talkMode) endTalk(); if (walkMode) endWalk(); buzz(30); };
+function repeatLast() {
+  stopSpeaking();
+  if (lastQueue.length) sayQueue(lastQueue, lastAnswer, () => { if (talkMode) listen(); });
+  else say(T[lang].nothing);
+}
+function stopAll() {
+  stopSpeaking(); if (talkMode) endTalk(false); if (walkMode) endWalk(false);
+  EAR.tick(); setOrb('idle'); statusEl.textContent = '✋';
+}
+function speakHelp() { stopSpeaking(); say(buttonMode ? T2[lang].helpBtn : T2[lang].help); }
 
-// Bluetooth clicker / keyboard
+const ACTIONS = {
+  look:   () => runTask(TASKS.look),
+  talk:   () => talkMode ? endTalk(true) : startTalk(),
+  repeat: repeatLast,
+  read:   () => runTask(TASKS.read),
+  where:  () => runTask(TASKS.where, { where: true }),
+  detail: () => runTask(TASKS.detail),
+  lang:   nextLang,
+  walk:   () => walkMode ? endWalk(true) : startWalk(),
+  stop:   stopAll,
+  help:   speakHelp
+};
+const GESTURES = { tap1: 'look', tap2: 'talk', tap3: 'repeat', swipeUp: 'read', swipeDown: 'where', swipeRight: 'detail', swipeLeft: 'lang', hold: 'walk', twoTap: 'stop', twoHold: 'help' };
+function gesture(name) {
+  const a = GESTURES[name]; if (!a) return;
+  if ($('settings').open) return;
+  unlockAudio();
+  ACTIONS[a]();
+}
+
+// ---------- Gesture pad (whole screen) ----------
+(function pad() {
+  const p = $('pad');
+  let g = null, tapCount = 0, tapTimer = null, holdTimer = null;
+  const SWIPE = 60, MOVE = 25;
+  p.addEventListener('touchstart', (e) => {
+    e.preventDefault(); unlockAudio();
+    const t = e.touches;
+    if (!g) g = { x: t[0].clientX, y: t[0].clientY, lx: t[0].clientX, ly: t[0].clientY, fingers: 0, moved: false, fired: false };
+    g.fingers = Math.max(g.fingers, t.length);
+    clearTimeout(holdTimer);
+    const two = g.fingers >= 2;
+    holdTimer = setTimeout(() => {
+      if (g && !g.moved) { g.fired = true; buzz(60); gesture(two ? 'twoHold' : 'hold'); }
+    }, two ? 900 : 700);
+  }, { passive: false });
+  p.addEventListener('touchmove', (e) => {
+    e.preventDefault(); if (!g) return;
+    const t = e.touches[0]; g.lx = t.clientX; g.ly = t.clientY;
+    if (Math.abs(g.lx - g.x) > MOVE || Math.abs(g.ly - g.y) > MOVE) { g.moved = true; clearTimeout(holdTimer); }
+  }, { passive: false });
+  const end = (e) => {
+    e.preventDefault();
+    if (e.touches && e.touches.length) return;   // wait until all fingers are up
+    clearTimeout(holdTimer);
+    const gg = g; g = null; if (!gg || gg.fired) return;
+    const dx = gg.lx - gg.x, dy = gg.ly - gg.y;
+    if (gg.fingers >= 2) { if (!gg.moved) gesture('twoTap'); return; }
+    if (Math.abs(dx) > SWIPE || Math.abs(dy) > SWIPE) {
+      EAR.tick();
+      if (Math.abs(dx) > Math.abs(dy)) gesture(dx > 0 ? 'swipeRight' : 'swipeLeft');
+      else gesture(dy > 0 ? 'swipeDown' : 'swipeUp');
+      return;
+    }
+    if (gg.moved) return;
+    tapCount++; clearTimeout(tapTimer);
+    tapTimer = setTimeout(() => {
+      const n = tapCount; tapCount = 0;
+      gesture(n >= 3 ? 'tap3' : n === 2 ? 'tap2' : 'tap1');
+    }, 320);
+  };
+  p.addEventListener('touchend', end, { passive: false });
+  p.addEventListener('touchcancel', () => { clearTimeout(holdTimer); g = null; });
+  // Mouse (testing on a computer): click = look, double-click = talk
+  if (!('ontouchstart' in window)) {
+    p.addEventListener('click', () => gesture('tap1'));
+    p.addEventListener('dblclick', () => gesture('tap2'));
+  }
+})();
+
+// ---------- Big buttons (TalkBack mode) ----------
+const BTN = { kLook: 'look', kTalk: 'talk', kRead: 'read', kWhere: 'where', kDetail: 'detail', kWalk: 'walk', kRepeat: 'repeat', kStop: 'stop', kLang: 'lang' };
+Object.entries(BTN).forEach(([id, a]) => $(id).addEventListener('click', () => { unlockAudio(); ACTIONS[a](); }));
+
+// ---------- Phone volume buttons ----------
+window.addEventListener('drishtiKey', (e) => {
+  if ($('settings').open) return;
+  unlockAudio();
+  if (e.key === 'up') ACTIONS.talk();
+  else if (e.key === 'down') ACTIONS.look();
+});
+
+// Keyboard / Bluetooth clicker
 document.addEventListener('keydown', (e) => {
   if ($('settings').open) return;
-  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); runTask(TASKS.look); }
-  if (e.key === 'r') runTask(TASKS.read);
-  if (e.key === 'm') runTask(TASKS.money);
-  if (e.key === 't') $('bAsk').click();
-  if (e.key === 'w') $('bWalk').click();
-  if (e.key === 'l') $('bWhere').click();
-  if (e.key === 'd') runTask(TASKS.detail);
+  const k = e.key;
+  if (k === ' ' || k === 'Enter') { e.preventDefault(); ACTIONS.look(); }
+  else if (k === 't') ACTIONS.talk(); else if (k === 'r') ACTIONS.read(); else if (k === 'w') ACTIONS.walk();
+  else if (k === 'l') ACTIONS.where(); else if (k === 'd') ACTIONS.detail(); else if (k === 'Escape') ACTIONS.stop();
+  else if (k === 'h') ACTIONS.help();
 });
 
 // ---------- Start ----------
 (async function init() {
+  setOrb('idle');
   applyLang(false);
-  if (NATIVE) checkNativeVoices();
+  if (NATIVE) {
+    checkNativeVoices(); applyVolKeys();
+    if (NP.ScreenReader && NP.ScreenReader.addListener) {
+      try { NP.ScreenReader.addListener('stateChange', () => decideMode().then(refreshLabels)); } catch {}
+    }
+  }
+  await decideMode();
   startLocation();
   const ok = await startCamera();
-  if (!store.get('key', '')) { statusEl.textContent = T[lang].noKey; openSettings(); return; }
-  if (ok) { statusEl.textContent = T[lang].welcome; try { say(T[lang].welcome); } catch {} }
+  if (!store.get('key', '')) { statusEl.textContent = T[lang].noKey; say(T[lang].noKey); openSettings(); return; }
+  if (ok) {
+    const w = buttonMode ? T2[lang].welcomeBtn : T2[lang].welcome2;
+    statusEl.textContent = w;
+    if (store.get('tutDone', '') !== '1') { store.set('tutDone', '1'); speakHelp(); }
+    else try { say(w); } catch {}
+  }
 })();
+
 </script>
 </body>
 </html>
