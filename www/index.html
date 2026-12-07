@@ -18,7 +18,8 @@
   body { height:100dvh; overflow:hidden; position:relative; }
 
   /* Live camera as a soft background (for low vision & helpers) */
-  #video { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:0; }
+  #video { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:0; opacity:0; transition:opacity .4s; }
+  #video.on { opacity:1; }
   .shade { position:fixed; inset:0; z-index:1;
     background: radial-gradient(ellipse at 50% 42%, rgba(0,0,0,.55) 0%, rgba(0,0,0,.82) 60%, rgba(0,0,0,.94) 100%); }
 
@@ -196,7 +197,7 @@ const T = {
     talkStart: 'Talk mode on. Ask me anything. Say stop to end.',
     talkEnd: 'Talk mode off.',
     noKey: 'Please add your Gemini key in settings. Ask someone to help you.',
-    noCam: 'Camera is not working. Please allow camera.',
+    noCam: 'Camera is not allowed. Ask a helper: phone Settings, Apps, Drishti, Permissions, Camera, Allow.',
     netErr: 'No internet. Please check mobile data or Wi-Fi.',
     noHear: 'I did not hear you. Please tap Talk and try again.',
     noMic: 'Voice talk is not supported on this phone. Please use Chrome.',
@@ -224,7 +225,7 @@ const T = {
     talkStart: 'बात शुरू। कुछ भी पूछिए। बंद करने के लिए रुको बोलिए।',
     talkEnd: 'बात बंद।',
     noKey: 'सेटिंग में Gemini की डालें। किसी की मदद लें।',
-    noCam: 'कैमरा काम नहीं कर रहा। कैमरा की अनुमति दें।',
+    noCam: 'कैमरा की अनुमति नहीं है। किसी की मदद लें: फ़ोन सेटिंग, ऐप्स, Drishti, अनुमतियाँ, कैमरा, अनुमति दें।',
     netErr: 'इंटरनेट नहीं है। मोबाइल डेटा या Wi-Fi देखें।',
     noHear: 'मैंने नहीं सुना। बात करो दबाकर फिर से बोलिए।',
     noMic: 'इस फ़ोन पर आवाज़ से बात नहीं हो सकती। Chrome इस्तेमाल करें।',
@@ -252,7 +253,7 @@ const T = {
     talkStart: 'பேச்சு ஆரம்பம். எதுவும் கேளுங்கள். முடிக்க நிறுத்து என்று சொல்லுங்கள்.',
     talkEnd: 'பேச்சு முடிந்தது.',
     noKey: 'செட்டிங்ஸில் Gemini key போடுங்கள். யாரிடமாவது உதவி கேளுங்கள்.',
-    noCam: 'கேமரா வேலை செய்யவில்லை. கேமரா அனுமதி கொடுங்கள்.',
+    noCam: 'கேமரா அனுமதி இல்லை. உதவியாளரிடம் கேளுங்கள்: போன் செட்டிங்ஸ், ஆப்ஸ், Drishti, அனுமதிகள், கேமரா, அனுமதி.',
     netErr: 'இணையம் இல்லை. மொபைல் டேட்டா அல்லது Wi-Fi பாருங்கள்.',
     noHear: 'எனக்கு கேட்கவில்லை. பேசு பட்டனை தொட்டு மீண்டும் சொல்லுங்கள்.',
     noMic: 'இந்த போனில் குரல் பேச்சு வேலை செய்யாது. Chrome பயன்படுத்துங்கள்.',
@@ -441,21 +442,42 @@ function beep(freq = 880, ms = 140) {
 }
 
 // ---------- Camera ----------
-async function startCamera() {
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } },
-      audio: false
-    });
-    video.srcObject = stream;
-    await video.play().catch(() => {});
-    return true;
-  } catch (e) {
-    console.log('camera error', e);
-    say(T[lang].noCam);
-    return false;
-  }
+let camStarting = null;
+function cameraLive() {
+  const t = video.srcObject && video.srcObject.getVideoTracks && video.srcObject.getVideoTracks()[0];
+  return !!(t && t.readyState === 'live' && video.videoWidth);
 }
+// Start the camera. Tries 3 times (Android can drop the first request while another permission box is open).
+function startCamera(silent) {
+  if (camStarting) return camStarting;
+  camStarting = (async () => {
+    for (let i = 0; i < 3; i++) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } },
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play().catch(() => {});
+        for (let k = 0; k < 20 && !video.videoWidth; k++) await new Promise(r => setTimeout(r, 100));
+        video.classList.add('on');
+        return true;
+      } catch (e) {
+        console.log('camera error', i, e && e.name, e && e.message);
+        await new Promise(r => setTimeout(r, 900));
+      }
+    }
+    video.classList.remove('on');
+    if (!silent) say(T[lang].noCam);
+    return false;
+  })();
+  camStarting.finally(() => { camStarting = null; });
+  return camStarting;
+}
+// Coming back to the app (e.g. after allowing camera in phone settings) → restart camera
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !cameraLive()) startCamera(true);
+});
 
 function grabFrame() {
   const w = video.videoWidth, h = video.videoHeight;
@@ -489,7 +511,8 @@ async function askAI(question, onDone, opts = {}) {
   if (!key) { say(T[lang].noKey); openSettings(); return; }
   if (busy) return;
 
-  const img = grabFrame();
+  let img = grabFrame();
+  if (!img) { await startCamera(true); img = grabFrame(); }
   if (!img) { say(T[lang].noCam); return; }
 
   // Forget old chat after long silence
@@ -1169,8 +1192,8 @@ document.addEventListener('keydown', (e) => {
     }
   }
   await decideMode();
-  startLocation();
-  const ok = await startCamera();
+  const ok = await startCamera();   // camera permission first…
+  startLocation();                  // …then location (never two permission boxes at once)
   if (!store.get('key', '')) { statusEl.textContent = T[lang].noKey; say(T[lang].noKey); openSettings(); return; }
   if (ok) {
     const w = buttonMode ? T2[lang].welcomeBtn : T2[lang].welcome2;
