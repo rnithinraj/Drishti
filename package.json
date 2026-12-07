@@ -1,0 +1,15 @@
+{
+  "name": "drishti",
+  "version": "1.2.0",
+  "private": true,
+  "description": "Drishti - AI eyes for blind people (EN/HI/TA)",
+  "scripts": { "sync": "cap sync android" },
+  "dependencies": {
+    "@capacitor/android": "8.3.8",
+    "@capacitor/core": "8.3.8",
+    "@capacitor-community/keep-awake": "8.0.1",
+    "@capacitor-community/speech-recognition": "8.0.0",
+    "@capacitor-community/text-to-speech": "8.0.2"
+  },
+  "devDependencies": { "@capacitor/cli": "8.3.8" }
+}

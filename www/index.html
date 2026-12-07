@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Drishti – AI Eyes</title>
+<style>
+  :root { --yellow:#FFD600; --bg:#000; --fg:#fff; --dim:#9a9a9a; }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; background:var(--bg); color:var(--fg);
+    font-family: system-ui, "Noto Sans", "Noto Sans Tamil", "Noto Sans Devanagari", sans-serif; }
+  body { display:flex; flex-direction:column; height:100dvh; overflow:hidden; }
+
+  /* Top bar: language + settings */
+  .top { display:flex; gap:6px; padding:8px; }
+  .lang { flex:1; font-size:20px; font-weight:700; padding:14px 4px; border-radius:12px;
+    border:3px solid #444; background:#111; color:var(--fg); }
+  .lang[aria-pressed="true"] { border-color:var(--yellow); background:var(--yellow); color:#000; }
+  .gear { width:60px; font-size:26px; border-radius:12px; border:3px solid #444; background:#111; color:var(--fg); }
+
+  /* Camera area = big tap target */
+  .cam { position:relative; flex:1; min-height:0; margin:0 8px; border-radius:16px; overflow:hidden;
+    border:3px solid #333; background:#111; }
+  video { width:100%; height:100%; object-fit:cover; display:block; }
+  .tapHint { position:absolute; inset:auto 0 0 0; padding:10px; text-align:center; font-size:18px;
+    background:linear-gradient(transparent, rgba(0,0,0,.85)); }
+  .busy { position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    background:rgba(0,0,0,.55); font-size:28px; font-weight:800; color:var(--yellow); }
+  .busy.on { display:flex; }
+
+  /* Answer text (for low-vision / helper) */
+  .status { margin:8px; padding:12px; min-height:72px; max-height:22vh; overflow:auto;
+    border-radius:12px; background:#111; font-size:22px; line-height:1.35; }
+
+  /* Action buttons */
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:0 8px 8px; }
+  .act { min-height:76px; border-radius:16px; border:none; font-size:22px; font-weight:800;
+    display:flex; align-items:center; justify-content:center; gap:10px; color:#000; }
+  .act span { font-size:30px; }
+  .a1 { background:var(--yellow); }
+  .a2 { background:#4FC3F7; }
+  .a3 { background:#81C784; }
+  .a4 { background:#FF8A65; }
+  .row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:0 8px 10px; }
+  .sm { min-height:56px; border-radius:14px; border:3px solid #555; background:#1a1a1a; color:#fff;
+    font-size:20px; font-weight:700; }
+  .a4.live { background:#E53935; color:#fff; animation:pulse 1.4s infinite; }
+  @keyframes pulse { 50% { box-shadow:0 0 0 8px rgba(229,57,53,.35); } }
+  .act:active, .sm:active, .lang:active { transform:scale(.97); }
+
+  /* Settings dialog */
+  dialog { margin:auto; width:92vw; max-width:480px; border:none; border-radius:16px; padding:20px;
+    background:#1b1b1b; color:#fff; }
+  dialog::backdrop { background:rgba(0,0,0,.8); }
+  dialog h2 { font-size:22px; margin-bottom:12px; }
+  dialog label { display:block; font-size:17px; margin:14px 0 6px; }
+  dialog input, dialog select { width:100%; font-size:18px; padding:12px; border-radius:10px;
+    border:2px solid #555; background:#000; color:#fff; }
+  dialog small { display:block; color:var(--dim); font-size:14px; margin-top:6px; line-height:1.4; }
+  dialog a { color:var(--yellow); }
+  .dlgBtns { display:flex; gap:10px; margin-top:20px; }
+  .dlgBtns button { flex:1; font-size:19px; font-weight:800; padding:14px; border-radius:12px; border:none; }
+  .save { background:var(--yellow); color:#000; }
+  .cancel { background:#333; color:#fff; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+</style>
+</head>
+<body>
+
+<div class="top" role="group" aria-label="Language">
+  <button class="lang" data-lang="en" aria-pressed="true">English</button>
+  <button class="lang" data-lang="hi" aria-pressed="false">हिंदी</button>
+  <button class="lang" data-lang="ta" aria-pressed="false">தமிழ்</button>
+  <button class="gear" id="gearBtn" aria-label="Settings">⚙️</button>
+</div>
+
+<div class="cam" id="camArea" role="button" tabindex="0" aria-label="Tap to hear what is in front">
+  <video id="video" autoplay playsinline muted></video>
+  <div class="tapHint" id="tapHint">Tap here to hear what is in front</div>
+  <div class="busy" id="busy">…</div>
+</div>
+
+<div class="status" id="status" aria-live="polite">Starting…</div>
+
+<div class="grid">
+  <button class="act a1" id="bDescribe"><span>👁️</span><b>Look</b></button>
+  <button class="act a2" id="bRead"><span>📖</span><b>Read</b></button>
+  <button class="act a3" id="bMoney"><span>💵</span><b>Money</b></button>
+  <button class="act a4" id="bAsk" aria-pressed="false"><span>💬</span><b>Talk</b></button>
+</div>
+<div class="row2">
+  <button class="sm" id="bRepeat">🔁 Repeat</button>
+  <button class="sm" id="bStop">⏹ Stop</button>
+</div>
+
+<canvas id="canvas" class="sr" aria-hidden="true"></canvas>
+
+<dialog id="settings">
+  <h2 id="setTitle">Settings</h2>
+  <label for="apiKey">Gemini API key</label>
+  <input id="apiKey" type="password" autocomplete="off" placeholder="Paste key here">
+  <small>Free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Saved only on this phone.</small>
+
+  <label for="model">AI model</label>
+  <input id="model" type="text" autocomplete="off">
+  <small>Default <b>gemini-flash-latest</b> always points to Google's newest Flash model.</small>
+
+  <label for="rate">Speaking speed</label>
+  <select id="rate">
+    <option value="0.8">Slow</option>
+    <option value="0.95">Normal</option>
+    <option value="1.15">Fast</option>
+  </select>
+
+  <div class="dlgBtns">
+    <button class="cancel" id="setCancel">Cancel</button>
+    <button class="save" id="setSave">Save</button>
+  </div>
+</dialog>
+
+<script>
+/* ============================================================
+   Drishti – AI Eyes  (prototype v1.2)
+   Camera → Gemini Vision → spoken answer in EN / HI / TA
+   + hands-free conversation mode with memory
+   ============================================================ */
+
+// ---------- Text for each language (simple words) ----------
+const T = {
+  en: {
+    code: 'en-IN', name: 'English',
+    look: 'Look', read: 'Read', money: 'Money', talk: 'Talk', talkOn: 'End talk',
+    repeat: '🔁 Repeat', stop: '⏹ Stop',
+    tapHint: 'Tap here to hear what is in front',
+    welcome: 'Drishti is ready. Tap the top of the screen to hear what is in front of you. Tap Talk to chat with me. Do not use this to cross roads.',
+    switched: 'Language is now English.',
+    looking: 'Looking…', thinking: 'Thinking…', listening: '🎤 Listening…',
+    talkStart: 'Talk mode on. Ask me anything. Say stop to end.',
+    talkEnd: 'Talk mode off.',
+    noKey: 'Please add your Gemini key in settings. Ask someone to help you.',
+    noCam: 'Camera is not working. Please allow camera.',
+    netErr: 'Sorry, no internet or server problem. Try again.',
+    noHear: 'I did not hear you. Please tap Talk and try again.',
+    noMic: 'Voice talk is not supported on this phone. Please use Chrome.',
+    nothing: 'Nothing said yet.',
+    noVoice: 'Note: this phone has no voice for this language. Install it in Google Text-to-Speech settings.',
+    settings: 'Settings', meaning: 'Meaning',
+    stopWords: ['stop', 'bye', 'goodbye', 'end', 'exit', 'thank you that is all']
+  },
+  hi: {
+    code: 'hi-IN', name: 'Hindi',
+    look: 'देखो', read: 'पढ़ो', money: 'पैसे', talk: 'बात करो', talkOn: 'बात बंद',
+    repeat: '🔁 फिर से', stop: '⏹ रुको',
+    tapHint: 'सामने क्या है, सुनने के लिए यहाँ दबाएँ',
+    welcome: 'दृष्टि तैयार है। सामने क्या है सुनने के लिए स्क्रीन के ऊपर दबाएँ। मुझसे बात करने के लिए बात करो दबाएँ। सड़क पार करने के लिए इसका इस्तेमाल न करें।',
+    switched: 'अब भाषा हिंदी है।',
+    looking: 'देख रहा हूँ…', thinking: 'सोच रहा हूँ…', listening: '🎤 सुन रहा हूँ…',
+    talkStart: 'बात शुरू। कुछ भी पूछिए। बंद करने के लिए रुको बोलिए।',
+    talkEnd: 'बात बंद।',
+    noKey: 'सेटिंग में Gemini की डालें। किसी की मदद लें।',
+    noCam: 'कैमरा काम नहीं कर रहा। कैमरा की अनुमति दें।',
+    netErr: 'माफ़ कीजिए, इंटरनेट या सर्वर में दिक्कत है। फिर से कोशिश करें।',
+    noHear: 'मैंने नहीं सुना। बात करो दबाकर फिर से बोलिए।',
+    noMic: 'इस फ़ोन पर आवाज़ से बात नहीं हो सकती। Chrome इस्तेमाल करें।',
+    nothing: 'अभी कुछ नहीं बोला।',
+    noVoice: 'इस फ़ोन में हिंदी आवाज़ नहीं है। Google Text-to-Speech सेटिंग में डालें।',
+    settings: 'सेटिंग', meaning: 'मतलब',
+    stopWords: ['रुको', 'बंद करो', 'बंद', 'बस', 'धन्यवाद बस', 'stop', 'ruko', 'bas']
+  },
+  ta: {
+    code: 'ta-IN', name: 'Tamil',
+    look: 'பார்', read: 'படி', money: 'பணம்', talk: 'பேசு', talkOn: 'பேச்சு நிறுத்து',
+    repeat: '🔁 மீண்டும்', stop: '⏹ நிறுத்து',
+    tapHint: 'முன்னால் என்ன இருக்கு என்று கேட்க இங்கே தொடுங்கள்',
+    welcome: 'திருஷ்டி தயார். முன்னால் என்ன இருக்கு என்று கேட்க திரையின் மேல் பகுதியை தொடுங்கள். என்னிடம் பேச பேசு பட்டனை தொடுங்கள். சாலை கடக்க இதை பயன்படுத்த வேண்டாம்.',
+    switched: 'இப்போது மொழி தமிழ்.',
+    looking: 'பார்க்கிறேன்…', thinking: 'யோசிக்கிறேன்…', listening: '🎤 கேட்கிறேன்…',
+    talkStart: 'பேச்சு ஆரம்பம். எதுவும் கேளுங்கள். முடிக்க நிறுத்து என்று சொல்லுங்கள்.',
+    talkEnd: 'பேச்சு முடிந்தது.',
+    noKey: 'செட்டிங்ஸில் Gemini key போடுங்கள். யாரிடமாவது உதவி கேளுங்கள்.',
+    noCam: 'கேமரா வேலை செய்யவில்லை. கேமரா அனுமதி கொடுங்கள்.',
+    netErr: 'மன்னிக்கவும், இணையம் அல்லது சர்வர் பிரச்சனை. மீண்டும் முயற்சி செய்யுங்கள்.',
+    noHear: 'எனக்கு கேட்கவில்லை. பேசு பட்டனை தொட்டு மீண்டும் சொல்லுங்கள்.',
+    noMic: 'இந்த போனில் குரல் பேச்சு வேலை செய்யாது. Chrome பயன்படுத்துங்கள்.',
+    nothing: 'இன்னும் எதுவும் சொல்லவில்லை.',
+    noVoice: 'இந்த போனில் தமிழ் குரல் இல்லை. Google Text-to-Speech செட்டிங்ஸில் சேர்க்கவும்.',
+    settings: 'செட்டிங்ஸ்', meaning: 'அர்த்தம்',
+    stopWords: ['நிறுத்து', 'நிறுத்துங்கள்', 'போதும்', 'சரி போதும்', 'stop', 'bye']
+  }
+};
+
+// ---------- AI instructions ----------
+const STYLE = (langName) => `
+You are "Drishti", a kind friend who is the eyes for a blind person. You are having a spoken conversation.
+Reply ONLY in ${langName}. Each user turn comes with a fresh camera photo of what is in front of them now.
+Use very simple, everyday spoken words, like talking to a friend. No difficult words. No lists, no symbols, no markdown.
+Keep it short: 1 to 4 short sentences. Answer exactly what was asked. Remember the earlier conversation and use it.
+If the question is general (not about the photo), just answer it simply.
+If you see any danger (steps, hole, vehicle, wet floor, open door, fire, sharp thing, person very close), say it FIRST,
+with direction (left / right / in front) and distance in steps.
+${langName === 'Tamil' ? 'Use simple spoken Tamil (not formal literary Tamil).' : langName === 'Hindi' ? 'Use simple spoken Hindi (Hindustani), not hard Sanskrit words.' : 'Use simple Indian English.'}
+If the photo is dark or blurry and you need it, say so and tell them how to move the phone.
+Never say you are sure when you are not. For medicine, money and safety, say "please confirm with someone" when not clear.
+
+WRITTEN TEXT RULE:
+If your answer includes written words (sign, board, label, letter, bill, screen) that are in a language OTHER than ${langName},
+copy those words EXACTLY as written, in their own script, into "original", grouped by language.
+Then in "reply" give the meaning in simple ${langName} (translate it, do not just copy).
+If the written words are already in ${langName}, or there are no written words, keep "original" empty and say everything in "reply".
+Keep "original" short (max about 40 words in total; if longer, take the most important part).
+
+OUTPUT FORMAT: return ONLY this JSON, nothing else:
+{"original":[{"lang":"<2-letter code like ta, hi, en, te, kn, ml, mr, gu, bn, pa, ur, ar, zh>","text":"<exact words>"}],"reply":"<answer in ${langName}>"}`;
+
+const TASKS = {
+  look:  'What is in front of me now? Most important thing first.',
+  read:  'Read out the text you see (sign, label, letter, medicine, bill, screen). If it is long, give the main points only. If no text, say so and how to move the phone.',
+  money: 'Check Indian money in the photo. Tell each note or coin value and the total. If not sure, say not sure. If no money, say so.'
+};
+
+// ---------- State ----------
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('drishti_' + k); return v === null ? d : v; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('drishti_' + k, v); } catch {} }
+};
+let lang = store.get('lang', 'en');
+let lastAnswer = '';
+let lastQueue = [];
+let busy = false;
+let warnedVoice = {};
+
+// Conversation memory (text only, last few turns) – photo is sent fresh every turn
+let history = [];            // [{role:'user'|'model', text}]
+let lastTurnAt = 0;
+const MAX_TURNS = 12;        // 6 questions + 6 answers
+const MEMORY_MS = 5 * 60 * 1000; // forget after 5 min silence
+
+// Talk mode
+let talkMode = false;
+let recog = null;
+let missCount = 0;
+
+const video = $('video'), canvas = $('canvas'), statusEl = $('status'), busyEl = $('busy');
+
+// ---------- Speech output ----------
+let voices = [];
+function loadVoices() { voices = speechSynthesis.getVoices(); }
+if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+
+function pickVoice(code) {
+  const base = code.split('-')[0];
+  return voices.find(v => v.lang.replace('_', '-') === code) ||
+         voices.find(v => v.lang.toLowerCase().startsWith(base)) || null;
+}
+
+const LCODE = { en:'en-IN', hi:'hi-IN', ta:'ta-IN', te:'te-IN', kn:'kn-IN', ml:'ml-IN', mr:'mr-IN',
+  gu:'gu-IN', bn:'bn-IN', pa:'pa-IN', ur:'ur-IN', or:'or-IN', as:'as-IN', ar:'ar-SA', zh:'zh-CN',
+  ja:'ja-JP', ko:'ko-KR', fr:'fr-FR', de:'de-DE', es:'es-ES', ru:'ru-RU' };
+function toSpeechCode(l) {
+  if (!l) return T[lang].code;
+  l = String(l).trim();
+  if (l.includes('-')) return l;
+  return LCODE[l.toLowerCase().slice(0, 2)] || l;
+}
+
+// ---------- Native app (Capacitor) or browser? ----------
+const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const NP = NATIVE ? window.Capacitor.Plugins : {};
+let nativeLangs = null; // languages the phone's TTS engine supports
+async function checkNativeVoices() {
+  try { const r = await NP.TextToSpeech.getSupportedLanguages(); nativeLangs = (r.languages || []).map(l => l.replace('_', '-').toLowerCase()); } catch {}
+}
+function nativeHasLang(code) {
+  if (!nativeLangs || !nativeLangs.length) return true;
+  const c = code.toLowerCase(), base = c.split('-')[0];
+  return nativeLangs.some(l => l === c || l.startsWith(base));
+}
+function keepAwake(on) {
+  if (!NATIVE || !NP.KeepAwake) return;
+  try { on ? NP.KeepAwake.keepAwake() : NP.KeepAwake.allowSleep(); } catch {}
+}
+
+// Speak a list of {text, code} in order. onDone fires once after the last one (or on error).
+let speakToken = 0;
+function sayQueue(items, displayText, onDone) {
+  if (displayText !== null) statusEl.textContent = displayText || items.map(i => i.text).join('\n');
+  const my = ++speakToken;
+  const finish = () => { if (my === speakToken && onDone) { const f = onDone; onDone = null; f(); } };
+
+  if (NATIVE && NP.TextToSpeech) {
+    const rate = parseFloat(store.get('rate', '0.95'));
+    (async () => {
+      try { await NP.TextToSpeech.stop(); } catch {}
+      for (const { text, code } of items) {
+        if (my !== speakToken) return;               // cancelled
+        if (code === T[lang].code && !nativeHasLang(code) && !warnedVoice[lang]) {
+          warnedVoice[lang] = true; statusEl.textContent += '\n\n' + T[lang].noVoice;
+        }
+        try {
+          await NP.TextToSpeech.speak({ text, lang: code, rate: code === T[lang].code ? rate : Math.max(0.75, rate - 0.1), pitch: 1.0, volume: 1.0, category: 'playback' });
+        } catch (e) { console.log('tts', e); }
+      }
+      finish();
+    })();
+    return;
+  }
+
+  if (!('speechSynthesis' in window) || !items.length) { finish(); return; }
+  speechSynthesis.cancel();
+  const rate = parseFloat(store.get('rate', '0.95'));
+  items.forEach(({ text, code }, i) => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = code;
+    const v = pickVoice(code);
+    if (v) u.voice = v;
+    else if (code === T[lang].code && voices.length && !warnedVoice[lang]) {
+      warnedVoice[lang] = true; setTimeout(() => { statusEl.textContent += '\n\n' + T[lang].noVoice; }, 50);
+    }
+    u.rate = code === T[lang].code ? rate : Math.max(0.75, rate - 0.1); // foreign text a bit slower
+    if (i === items.length - 1) { u.onend = finish; u.onerror = finish; }
+    speechSynthesis.speak(u);
+  });
+  // Safety net: some Android builds never fire onend
+  const words = items.reduce((n, i) => n + i.text.split(/\s+/).length, 0);
+  setTimeout(finish, 4000 + words * 650 / rate);
+}
+
+function say(text, onDone) { sayQueue([{ text, code: T[lang].code }], text, onDone); }
+
+function stopSpeaking() {
+  speakToken++;
+  if (NATIVE && NP.TextToSpeech) { try { NP.TextToSpeech.stop(); } catch {} }
+  else { try { speechSynthesis.cancel(); } catch {} }
+}
+
+function buzz(p) { try { navigator.vibrate && navigator.vibrate(p); } catch {} }
+
+// Short beep = "your turn to speak"
+let actx = null;
+function beep(freq = 880, ms = 140) {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = freq; o.connect(g); g.connect(actx.destination);
+    g.gain.setValueAtTime(0.15, actx.currentTime);
+    o.start(); o.stop(actx.currentTime + ms / 1000);
+  } catch {}
+}
+
+// ---------- Camera ----------
+async function startCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } },
+      audio: false
+    });
+    video.srcObject = stream;
+    await video.play().catch(() => {});
+    return true;
+  } catch (e) {
+    console.log('camera error', e);
+    say(T[lang].noCam);
+    return false;
+  }
+}
+
+function grabFrame() {
+  const w = video.videoWidth, h = video.videoHeight;
+  if (!w || !h) return null;
+  const max = 1024, s = Math.min(1, max / Math.max(w, h));
+  canvas.width = Math.round(w * s); canvas.height = Math.round(h * s);
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
+}
+
+// ---------- AI reply parsing ----------
+function parseAI(raw) {
+  let s = raw.trim().replace(/^```(json)?/i, '').replace(/```$/, '').trim();
+  const a = s.indexOf('{'), b = s.lastIndexOf('}');
+  if (a >= 0 && b > a) s = s.slice(a, b + 1);
+  try {
+    const j = JSON.parse(s);
+    return {
+      original: Array.isArray(j.original) ? j.original.filter(o => o && o.text && String(o.text).trim()) : [],
+      reply: String(j.reply || '').trim()
+    };
+  } catch { return { original: [], reply: raw.replace(/[*#_`>{}"]/g, '').trim() }; }
+}
+
+// ---------- Gemini call ----------
+// question: what the user asked (or a button task). onDone: called after the answer is spoken.
+async function askAI(question, onDone) {
+  const key = store.get('key', '');
+  if (!key) { say(T[lang].noKey); openSettings(); return; }
+  if (busy) return;
+
+  const img = grabFrame();
+  if (!img) { say(T[lang].noCam); return; }
+
+  // Forget old chat after long silence
+  if (Date.now() - lastTurnAt > MEMORY_MS) history = [];
+
+  busy = true; buzz(60);
+  busyEl.textContent = T[lang].thinking; busyEl.classList.add('on');
+  if (!talkMode) say(T[lang].looking);
+
+  const model = store.get('model', 'gemini-flash-latest').trim() || 'gemini-flash-latest';
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 25000);
+
+  const contents = history.map(h => ({ role: h.role, parts: [{ text: h.text }] }));
+  contents.push({ role: 'user', parts: [
+    { inline_data: { mime_type: 'image/jpeg', data: img } },
+    { text: question }
+  ]});
+
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: ctrl.signal,
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: STYLE(T[lang].name) }] },
+        contents,
+        generationConfig: { temperature: 0.4, maxOutputTokens: 1024, responseMimeType: 'application/json' }
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data.error && data.error.message) || ('HTTP ' + res.status));
+    const raw = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(' ').trim();
+    if (!raw) throw new Error('empty');
+
+    const { original, reply } = parseAI(raw);
+    const myCode = T[lang].code;
+    const items = [], lines = [];
+    original.forEach(o => {
+      const code = toSpeechCode(o.lang);
+      if (code === myCode) return;
+      items.push({ text: String(o.text), code });
+      lines.push('✍️ ' + o.text);
+    });
+    if (reply) {
+      const r = items.length ? T[lang].meaning + ': ' + reply : reply;
+      items.push({ text: r, code: myCode });
+      lines.push((items.length > 1 ? '➡️ ' : '') + r);
+    }
+    if (!items.length) throw new Error('empty');
+
+    // Save to memory (text only)
+    const spoken = items.map(i => i.text).join(' ');
+    history.push({ role: 'user', text: question + ' [photo was attached]' }, { role: 'model', text: spoken });
+    if (history.length > MAX_TURNS) history = history.slice(-MAX_TURNS);
+    lastTurnAt = Date.now();
+
+    lastAnswer = lines.join('\n');
+    lastQueue = items;
+    buzz([40, 60, 40]);
+    busy = false; busyEl.classList.remove('on');
+    sayQueue(items, lastAnswer, onDone);
+  } catch (e) {
+    console.log('AI error', e);
+    buzz(300);
+    busy = false; busyEl.classList.remove('on');
+    sayQueue([{ text: T[lang].netErr, code: T[lang].code }], T[lang].netErr + '\n(' + (e.message || e) + ')', onDone);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ---------- Conversation (Talk mode) ----------
+function stopListening() {
+  try { recog && recog.abort(); } catch {}
+  if (NATIVE && NP.SpeechRecognition) { try { NP.SpeechRecognition.stop(); } catch {} }
+}
+
+function setTalkUI() {
+  const b = $('bAsk');
+  b.classList.toggle('live', talkMode);
+  b.querySelector('b').textContent = talkMode ? T[lang].talkOn : T[lang].talk;
+  b.setAttribute('aria-pressed', talkMode);
+}
+
+function isStopWord(text) {
+  const t = text.toLowerCase().replace(/[.,!?।]/g, '').trim();
+  return T[lang].stopWords.some(w => t === w || t === w + ' please');
+}
+
+// What to do with one heard sentence (shared by native + browser)
+function handleHeard(q) {
+  missCount = 0;
+  q = (q || '').trim();
+  statusEl.textContent = '🗣️ ' + q;
+  if (!q) return false;
+  if (isStopWord(q)) { endTalk(true); return true; }
+  askAI(q, () => { if (talkMode) setTimeout(listen, 250); });
+  return true;
+}
+function heardNothing() {
+  if (!talkMode) return;
+  missCount++;
+  if (missCount >= 3) { endTalk(); say(T[lang].noHear); return; }
+  setTimeout(listen, 300);
+}
+
+async function listenNative() {
+  beep(); buzz(50);
+  statusEl.textContent = T[lang].listening;
+  try {
+    const r = await NP.SpeechRecognition.start({
+      language: T[lang].code, maxResults: 1, partialResults: false, popup: false,
+      prompt: T[lang].listening
+    });
+    if (!talkMode) return;
+    const q = r && r.matches && r.matches[0];
+    if (!q || !handleHeard(q)) heardNothing();
+  } catch (e) {
+    console.log('mic', e);
+    if (talkMode) heardNothing();
+  }
+}
+
+function listen() {
+  if (!talkMode) return;
+  if (NATIVE && NP.SpeechRecognition) { listenNative(); return; }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { endTalk(); say(T[lang].noMic); return; }
+
+  recog = new SR();
+  recog.lang = T[lang].code;
+  recog.interimResults = false;
+  recog.maxAlternatives = 1;
+  let got = false;
+
+  recog.onresult = (ev) => {
+    got = true; missCount = 0;
+    const q = ev.results[0][0].transcript.trim();
+    statusEl.textContent = '🗣️ ' + q;
+    if (!q) return;
+    if (isStopWord(q)) { endTalk(true); return; }
+    askAI(q, () => { if (talkMode) setTimeout(listen, 250); });
+  };
+  recog.onerror = (ev) => { console.log('mic', ev.error); };
+  recog.onend = () => {
+    recog = null;
+    if (got || !talkMode) return;
+    missCount++;
+    if (missCount >= 3) { endTalk(); say(T[lang].noHear); return; }
+    setTimeout(listen, 300);   // silent – keep listening
+  };
+
+  beep(); buzz(50);
+  statusEl.textContent = T[lang].listening;
+  try { recog.start(); } catch (e) { console.log(e); }
+}
+
+async function startTalk() {
+  if (!store.get('key', '')) { say(T[lang].noKey); openSettings(); return; }
+  if (NATIVE && NP.SpeechRecognition) {
+    try {
+      const av = await NP.SpeechRecognition.available();
+      if (av && av.available === false) { say(T[lang].noMic); return; }
+      const p = await NP.SpeechRecognition.requestPermissions();
+      if (p && p.speechRecognition && p.speechRecognition !== 'granted') { say(T[lang].noMic); return; }
+    } catch (e) { console.log('mic perm', e); }
+  }
+  talkMode = true; missCount = 0; setTalkUI(); keepAwake(true);
+  say(T[lang].talkStart, () => listen());
+}
+
+function endTalk(announce) {
+  talkMode = false; setTalkUI(); keepAwake(false);
+  try { recog && recog.abort(); } catch {}
+  if (NATIVE && NP.SpeechRecognition) { try { NP.SpeechRecognition.stop(); } catch {} }
+  recog = null;
+  if (announce) say(T[lang].talkEnd);
+}
+
+// ---------- Language ----------
+function applyLang(announce) {
+  const t = T[lang];
+  document.documentElement.lang = lang;
+  document.querySelectorAll('.lang').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === lang));
+  $('bDescribe').querySelector('b').textContent = t.look;
+  $('bRead').querySelector('b').textContent = t.read;
+  $('bMoney').querySelector('b').textContent = t.money;
+  setTalkUI();
+  $('bRepeat').textContent = t.repeat;
+  $('bStop').textContent = t.stop;
+  $('tapHint').textContent = t.tapHint;
+  $('camArea').setAttribute('aria-label', t.tapHint);
+  $('setTitle').textContent = t.settings;
+  if (announce) {
+    const wasTalking = talkMode;
+    stopListening();
+    say(t.switched, () => { if (wasTalking && talkMode) listen(); });
+  }
+}
+document.querySelectorAll('.lang').forEach(b => b.addEventListener('click', () => {
+  lang = b.dataset.lang; store.set('lang', lang); buzz(40); applyLang(true);
+}));
+
+// ---------- Settings ----------
+function openSettings() {
+  $('apiKey').value = store.get('key', '');
+  $('model').value = store.get('model', 'gemini-flash-latest');
+  $('rate').value = store.get('rate', '0.95');
+  $('settings').showModal();
+}
+$('gearBtn').onclick = openSettings;
+$('setCancel').onclick = () => $('settings').close();
+$('setSave').onclick = () => {
+  store.set('key', $('apiKey').value.trim());
+  store.set('model', $('model').value.trim() || 'gemini-flash-latest');
+  store.set('rate', $('rate').value);
+  $('settings').close();
+  say(T[lang].welcome);
+};
+
+// ---------- Buttons ----------
+// In talk mode, button tasks also continue the conversation afterwards
+function runTask(task) {
+  if (talkMode) stopListening();
+  stopSpeaking();
+  askAI(task, () => { if (talkMode) setTimeout(listen, 250); });
+}
+$('camArea').onclick = () => runTask(TASKS.look);
+$('bDescribe').onclick = () => runTask(TASKS.look);
+$('bRead').onclick = () => runTask(TASKS.read);
+$('bMoney').onclick = () => runTask(TASKS.money);
+$('bAsk').onclick = () => talkMode ? endTalk(true) : startTalk();
+$('bRepeat').onclick = () => lastQueue.length
+  ? sayQueue(lastQueue, lastAnswer, () => { if (talkMode) listen(); })
+  : say(T[lang].nothing);
+$('bStop').onclick = () => { stopSpeaking(); if (talkMode) endTalk(); buzz(30); };
+
+// Bluetooth clicker / keyboard
+document.addEventListener('keydown', (e) => {
+  if ($('settings').open) return;
+  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); runTask(TASKS.look); }
+  if (e.key === 'r') runTask(TASKS.read);
+  if (e.key === 'm') runTask(TASKS.money);
+  if (e.key === 't') $('bAsk').click();
+});
+
+// ---------- Start ----------
+(async function init() {
+  applyLang(false);
+  if (NATIVE) checkNativeVoices();
+  const ok = await startCamera();
+  if (!store.get('key', '')) { statusEl.textContent = T[lang].noKey; openSettings(); return; }
+  if (ok) { statusEl.textContent = T[lang].welcome; try { say(T[lang].welcome); } catch {} }
+})();
+</script>
+</body>
+</html>

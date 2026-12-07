@@ -1,0 +1,6 @@
+{
+  "appId": "in.navkar.drishti",
+  "appName": "Drishti",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}
