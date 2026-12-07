@@ -206,6 +206,12 @@
   <div class="row"><input type="checkbox" id="objOn"><label for="objOn" style="margin:0">Instant on-phone alerts (chair, person, vehicle close)</label></div>
   <div class="row"><input type="checkbox" id="hornOn"><label for="hornOn" style="margin:0">Listen for horns, sirens and trains</label></div>
 
+  <label>Home map</label>
+  <small>Walk through the house with the phone held forward. At each place tap the screen and say its name (main door, hall, kitchen, fridge, bathroom…). Double tap to finish. Record a place again anytime to update it.</small>
+  <button id="homeRec" class="chk">🏠 Record home</button>
+  <button id="homeClear" class="chk" style="border-color:#555;color:#aaa">Clear home map</button>
+  <small id="homeStatus" style="color:#fff"></small>
+
   <label>Sensors on this phone</label>
   <small id="sensorList" style="white-space:pre-line;color:#fff"></small>
 
@@ -224,7 +230,7 @@
 
 <script>
 /* ============================================================
-   Drishti – AI Eyes  (v3.0)
+   Drishti – AI Eyes  (v3.1 – includes Home mode)
    Camera → Gemini Vision → spoken answer in EN / HI / TA
    + hands-free conversation mode with memory
    ============================================================ */
@@ -337,6 +343,7 @@ TRAFFIC SIGNALS: say the light colour you see, but ALWAYS add that they must con
 NAVIGATION: you are their guide. If the person asks to go to, reach, or be guided to a place, set "action" to "navigate", "place" to the destination (add area/city from CONTEXT if useful) and "mode" to "walk", "transit" (bus or train) or "drive" (car, auto, taxi, bike). If they say they are already in a vehicle, use "drive" or "transit". In "reply" say in one short sentence that you are starting directions.
 If they ask to stop directions, set "action" to "stop_nav". If they ask "did I reach", "how far", "am I going right", "next turn", answer from the NAVIGATION part of CONTEXT.
 If they ask for emergency help (help me, SOS, call my family, I fell), set "action" to "sos".
+HOME: if CONTEXT has a HOME MAP: to be guided to a place in the house set "action" "home_go" and "place"; to remember where they kept something set "action" "remember_item", "item" and "place"; to ask where something is set "action" "find_item" and "item".
 If they clearly ask to open Google Maps, set "action" to "open_maps" and "place". Otherwise "action" is "".
 
 WRITTEN TEXT RULE:
@@ -347,7 +354,7 @@ If the written words are already in ${langName}, or there are no written words, 
 Keep "original" short (max about 40 words in total; if longer, take the most important part).
 
 OUTPUT FORMAT: return ONLY this JSON, nothing else:
-{"original":[{"lang":"<2-letter code like ta, hi, en, te, kn, ml, mr, gu, bn, pa, ur, ar, zh>","text":"<exact words>"}],"reply":"<answer in ${langName}>","action":"","place":"","mode":""}`;
+{"original":[{"lang":"<2-letter code like ta, hi, en, te, kn, ml, mr, gu, bn, pa, ur, ar, zh>","text":"<exact words>"}],"reply":"<answer in ${langName}>","action":"","place":"","mode":"","item":""}`;
 
 const TASKS = {
   look:  'What is in front of me now? Most important thing first.',
@@ -550,7 +557,8 @@ function parseAI(raw) {
       reply: String(j.reply || '').trim(),
       action: String(j.action || '').trim().toLowerCase(),
       place: String(j.place || '').trim(),
-      mode: String(j.mode || '').trim().toLowerCase()
+      mode: String(j.mode || '').trim().toLowerCase(),
+      item: String(j.item || '').trim()
     };
   } catch { return { original: [], reply: raw.replace(/[*#_`>{}"]/g, '').trim() }; }
 }
@@ -595,7 +603,7 @@ async function askAI(question, onDone, opts = {}) {
     const raw = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(' ').trim();
     if (!raw) throw new Error('empty');
 
-    const { original, reply, action, place: dest, mode: tmode } = parseAI(raw);
+    const { original, reply, action, place: dest, mode: tmode, item: titem } = parseAI(raw);
     const myCode = T[lang].code;
     const items = [], lines = [];
     original.forEach(o => {
@@ -639,6 +647,12 @@ async function askAI(question, onDone, opts = {}) {
     }
     if (action === 'stop_nav') { endNav(false); }
     if (action === 'sos') { if (talkMode) endTalk(false, true); askSOS(); return; }
+    if (action === 'home_go' && dest) { if (talkMode) endTalk(false, true); homeGo(dest); return; }
+    if (action === 'remember_item' || action === 'find_item') {
+      const msg = action === 'remember_item' ? rememberItem(titem, dest) : findItem(titem);
+      lastAnswer = msg; lastQueue = [{ text: msg, code: T[lang].code }];
+      sayQueue(lastQueue, msg, onDone); return;
+    }
     if (action === 'open_maps' && dest) {
       if (talkMode) endTalk(false, true);
       sayQueue(items, lastAnswer, () => openMaps(dest));
@@ -836,7 +850,7 @@ function locationContext() {
   }
   const nb = nearbyText(6);
   if (nb.length) s += ' NEARBY PLACES (map): ' + nb.join('; ') + '.';
-  return s + navContext() + detContext();
+  return s + navContext() + detContext() + homeContext();
 }
 
 // ---------- Google Maps walking navigation ----------
@@ -1838,6 +1852,278 @@ async function glTools(calls) {
   }
 }
 
+
+// ======================================================================
+// v2.7  Home mode – a map of the house made by walking it once.
+// Places are linked by steps + direction; the camera recognises places
+// (on-phone, offline). Only small numbers and text are saved, no photos.
+// ======================================================================
+const HW = {
+  en: {
+    recStart: 'Home recording started. Stand at the first place, for example the main door. Tap the screen, then say its name. Double tap when you finish.',
+    sayName: 'Say the name of this place.', turnSlow: 'Hold still. Now slowly turn the phone a little left and right.',
+    saved: (n, s, from) => from ? `Saved ${n}. ${s} steps from ${from}. Walk to the next place and tap.` : `Saved ${n}. Walk to the next place and tap.`,
+    noName: 'I did not hear the name. Tap and say it again.',
+    done: (n) => `Home map saved with ${n} places.`, cleared: 'Home map cleared.',
+    homeOn: 'Home mode.', homeOff: 'Outside mode.',
+    at: (n) => `You are at the ${n}.`, unknownHere: 'I am not sure where you are. Slowly turn the phone around.',
+    noPlace: (q, list) => `I do not know ${q}. Saved places are: ${list}.`, noMap: 'The home map is not set up yet. Ask your helper to record the home in settings.',
+    goStart: (n) => `Going to the ${n}.`, turnR: 'Turn right.', turnL: 'Turn left.', turnRs: 'Turn a little right.', turnLs: 'Turn a little left.', turnA: 'Turn around.',
+    walk: (n) => `Good. Now walk ${n} steps straight.`, more: (n) => `${n} more steps.`, reached: (n) => `You have reached the ${n}.`, via: (n) => `You are at the ${n}.`,
+    itemSaved: (i, p) => `Okay. I will remember: ${i}, at ${p}.`, itemAt: (i, p, d) => `Your ${i}: at ${p}. You told me on ${d}.`, itemNo: (i) => `I have not saved the place of your ${i}.`
+  },
+  hi: {
+    recStart: 'घर की रिकॉर्डिंग शुरू। पहली जगह पर खड़े हों, जैसे मुख्य दरवाज़ा। स्क्रीन छुएँ और उस जगह का नाम बोलें। ख़त्म होने पर दो बार छुएँ।',
+    sayName: 'इस जगह का नाम बोलिए।', turnSlow: 'रुकिए। अब फ़ोन को धीरे से थोड़ा बाएँ और दाएँ घुमाइए।',
+    saved: (n, s, from) => from ? `${n} सेव हुआ। ${from} से ${s} कदम। अगली जगह जाएँ और छुएँ।` : `${n} सेव हुआ। अगली जगह जाएँ और छुएँ।`,
+    noName: 'नाम सुनाई नहीं दिया। छूकर फिर से बोलिए।',
+    done: (n) => `घर का नक्शा ${n} जगहों के साथ सेव हुआ।`, cleared: 'घर का नक्शा हटा दिया।',
+    homeOn: 'घर मोड।', homeOff: 'बाहर मोड।',
+    at: (n) => `आप ${n} पर हैं।`, unknownHere: 'पक्का नहीं कि आप कहाँ हैं। फ़ोन को धीरे से चारों ओर घुमाइए।',
+    noPlace: (q, list) => `${q} मुझे नहीं पता। सेव जगहें हैं: ${list}।`, noMap: 'घर का नक्शा अभी नहीं बना। मददगार से सेटिंग में घर रिकॉर्ड करवाएँ।',
+    goStart: (n) => `${n} की ओर चल रहे हैं।`, turnR: 'दाएँ मुड़ें।', turnL: 'बाएँ मुड़ें।', turnRs: 'थोड़ा दाएँ मुड़ें।', turnLs: 'थोड़ा बाएँ मुड़ें।', turnA: 'पीछे मुड़ें।',
+    walk: (n) => `ठीक है। अब ${n} कदम सीधे चलें।`, more: (n) => `${n} कदम और।`, reached: (n) => `आप ${n} पहुँच गए।`, via: (n) => `आप ${n} पर हैं।`,
+    itemSaved: (i, p) => `ठीक है। याद रखूँगा: ${i} ${p} पर है।`, itemAt: (i, p, d) => `आपका ${i} ${p} पर है। आपने ${d} को बताया था।`, itemNo: (i) => `${i} कहाँ है, यह मैंने सेव नहीं किया।`
+  },
+  ta: {
+    recStart: 'வீடு பதிவு ஆரம்பம். முதல் இடத்தில் நில்லுங்கள், உதாரணம் முன் கதவு. திரையை தொட்டு அந்த இடத்தின் பெயரை சொல்லுங்கள். முடிந்ததும் இரண்டு முறை தொடுங்கள்.',
+    sayName: 'இந்த இடத்தின் பெயரை சொல்லுங்கள்.', turnSlow: 'நில்லுங்கள். இப்போது போனை மெதுவாக கொஞ்சம் இடது வலது திருப்புங்கள்.',
+    saved: (n, s, from) => from ? `${n} சேமிக்கப்பட்டது. ${from} இலிருந்து ${s} அடிகள். அடுத்த இடத்திற்கு நடந்து தொடுங்கள்.` : `${n} சேமிக்கப்பட்டது. அடுத்த இடத்திற்கு நடந்து தொடுங்கள்.`,
+    noName: 'பெயர் கேட்கவில்லை. தொட்டு மீண்டும் சொல்லுங்கள்.',
+    done: (n) => `வீட்டு வரைபடம் ${n} இடங்களுடன் சேமிக்கப்பட்டது.`, cleared: 'வீட்டு வரைபடம் அழிக்கப்பட்டது.',
+    homeOn: 'வீட்டு முறை.', homeOff: 'வெளியே முறை.',
+    at: (n) => `நீங்கள் ${n} இல் இருக்கிறீர்கள்.`, unknownHere: 'நீங்கள் எங்கே என்று உறுதியாக தெரியவில்லை. போனை மெதுவாக சுற்றி திருப்புங்கள்.',
+    noPlace: (q, list) => `${q} எனக்கு தெரியவில்லை. சேமித்த இடங்கள்: ${list}.`, noMap: 'வீட்டு வரைபடம் இன்னும் இல்லை. உதவியாளரிடம் செட்டிங்ஸில் வீட்டை பதிவு செய்ய சொல்லுங்கள்.',
+    goStart: (n) => `${n} க்கு போகிறோம்.`, turnR: 'வலது பக்கம் திரும்புங்கள்.', turnL: 'இடது பக்கம் திரும்புங்கள்.', turnRs: 'கொஞ்சம் வலது பக்கம் திரும்புங்கள்.', turnLs: 'கொஞ்சம் இடது பக்கம் திரும்புங்கள்.', turnA: 'பின்னால் திரும்புங்கள்.',
+    walk: (n) => `சரி. இப்போது ${n} அடிகள் நேராக நடங்கள்.`, more: (n) => `இன்னும் ${n} அடிகள்.`, reached: (n) => `நீங்கள் ${n} வந்துவிட்டீர்கள்.`, via: (n) => `நீங்கள் ${n} இல் இருக்கிறீர்கள்.`,
+    itemSaved: (i, p) => `சரி. நினைவில் வைக்கிறேன்: ${i} ${p} இல் உள்ளது.`, itemAt: (i, p, d) => `உங்கள் ${i} ${p} இல் உள்ளது. ${d} அன்று சொன்னீர்கள்.`, itemNo: (i) => `உங்கள் ${i} எங்கே என்று சேமிக்கவில்லை.`
+  }
+};
+const HL = () => HW[lang];
+
+// ---------- Storage ----------
+function homeLoad() { try { return JSON.parse(localStorage.getItem('drishti_home') || 'null') || { spots: [], edges: [], items: [] }; } catch { return { spots: [], edges: [], items: [] }; } }
+const HOME = { map: homeLoad(), active: false, cur: null, recording: null, guide: null, embedder: null, recog: { best: null, n: 0 } };
+function homeSave() { HOME.map.updated = Date.now(); try { localStorage.setItem('drishti_home', JSON.stringify(HOME.map)); } catch (e) { console.log('home save', e); } }
+function homeHasMap() { return HOME.map.spots && HOME.map.spots.length > 0; }
+function spotById(id) { return HOME.map.spots.find(s => s.id === id); }
+const normName = (t) => (t || '').toLowerCase().replace(/^(the|my)\s+/, '').replace(/[.,!?।]/g, '').trim();
+function findSpot(q) {
+  q = normName(q); if (!q) return null;
+  const S = HOME.map.spots;
+  return S.find(s => normName(s.name) === q) || S.find(s => normName(s.name).includes(q) || q.includes(normName(s.name))) || null;
+}
+
+// Embeddings saved small: 8-bit numbers in base64
+function packEmb(f) { const q = new Int8Array(f.length); for (let i = 0; i < f.length; i++) q[i] = Math.max(-127, Math.min(127, Math.round(f[i] * 127))); return b64FromBytes(new Uint8Array(q.buffer)); }
+function unpackEmb(b) { const u = bytesFromB64(b), q = new Int8Array(u.buffer); const f = new Float32Array(q.length); for (let i = 0; i < q.length; i++) f[i] = q[i] / 127; return f; }
+function cos(a, b) { let d = 0, na = 0, nb = 0; for (let i = 0; i < a.length; i++) { d += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return d / (Math.sqrt(na * nb) || 1); }
+let embCache = null;
+function spotEmbs() { if (!embCache) embCache = HOME.map.spots.map(s => ({ id: s.id, e: (s.embs || []).map(unpackEmb) })); return embCache; }
+
+// ---------- On-phone picture matching (MediaPipe image embedder) ----------
+async function homeEmbedder() {
+  if (HOME.embedder !== null) return HOME.embedder;
+  try {
+    const mp = window.__mpVision || await import('./mp/vision/vision_bundle.js');
+    const fs = window.__mpFiles || await mp.FilesetResolver.forVisionTasks('./mp/vision/wasm');
+    HOME.embedder = await mp.ImageEmbedder.createFromOptions(fs, { baseOptions: { modelAssetPath: 'models/mobilenet_v3_small.tflite' }, runningMode: 'IMAGE', l2Normalize: true, quantize: false });
+  } catch (e) { console.log('embedder', e); HOME.embedder = false; }
+  return HOME.embedder;
+}
+function embedNow() {
+  if (!HOME.embedder || !cameraLive()) return null;
+  try { const c = document.createElement('canvas'); c.width = 256; c.height = 192; c.getContext('2d').drawImage(video, 0, 0, 256, 192);
+    return HOME.embedder.embed(c).embeddings[0].floatEmbedding; } catch (e) { console.log('embed', e); return null; }
+}
+
+// ---------- Heading while walking (circular mean) ----------
+let headSamples = [];
+// direction is noted at every step (not on a timer), so turns before walking do not spoil it
+function meanHeading(arr) { if (arr.length > 3) arr = arr.slice(1); if (!arr.length) return compass != null ? compass : 0; let x = 0, y = 0; arr.forEach(h => { x += Math.cos(h * rad); y += Math.sin(h * rad); }); return (Math.atan2(y, x) / rad + 360) % 360; }
+
+// ---------- Listening for one phrase (place name) ----------
+async function listenOnce() {
+  if (NATIVE && NP.SpeechRecognition) {
+    try { await NP.SpeechRecognition.requestPermissions(); const r = await NP.SpeechRecognition.start({ language: T[lang].code, maxResults: 1, partialResults: false, popup: false });
+      return (r && r.matches && r.matches[0]) || ''; } catch { return ''; }
+  }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return '';
+  return new Promise(res => { const r = new SR(); r.lang = T[lang].code; let got = ''; r.onresult = (e) => { got = e.results[0][0].transcript; }; r.onend = () => res(got); r.onerror = () => res(''); try { r.start(); } catch { res(''); } });
+}
+const sayP = (text) => new Promise(res => say(text, res));
+
+// ---------- Recording the home (helper walks once) ----------
+async function homeRecordStart() {
+  if (walkMode) endWalk(false);
+  if (talkMode) endTalk(false, true);
+  HOME.recording = { last: HOME.cur, stepsAt: stepCount, busyRec: false };
+  headSamples = [];
+  if (loc && (loc.acc || 999) < 80) HOME.map.gps = { lat: loc.lat, lng: loc.lng };
+  await homeEmbedder();
+  statusEl.textContent = '🏠 ' + HL().recStart; say(HL().recStart);
+}
+async function homeRecordTap() {
+  const R = HOME.recording; if (!R || R.busyRec) return;
+  R.busyRec = true;
+  try {
+    EAR.listen(); await sayP(HL().sayName);
+    const name = normName(await listenOnce());
+    if (!name) { say(HL().noName); return; }
+    const steps = stepCount - R.stepsAt, head = meanHeading(headSamples);
+    await sayP(HL().turnSlow);
+    const embs = [];
+    for (let i = 0; i < 4; i++) { await new Promise(r => setTimeout(r, 600)); const e = embedNow(); if (e) embs.push(packEmb(e)); }
+    let spot = findSpot(name);
+    if (spot && normName(spot.name) === name) { spot.embs = embs.length ? embs : spot.embs; }
+    else { spot = { id: 's' + Date.now().toString(36), name, embs }; HOME.map.spots.push(spot); }
+    const from = R.last ? spotById(R.last) : null;
+    if (from && from.id !== spot.id && steps > 0) {
+      HOME.map.edges = HOME.map.edges.filter(e => !((e.a === from.id && e.b === spot.id) || (e.a === spot.id && e.b === from.id)));
+      HOME.map.edges.push({ a: from.id, b: spot.id, steps, head: Math.round(head) });
+    }
+    R.last = spot.id; R.stepsAt = stepCount; headSamples = []; HOME.cur = spot.id; embCache = null;
+    homeSave();
+    say(HL().saved(spot.name, steps, from && from.id !== spot.id ? from.name : ''));
+    homeDescribeSpot(spot);       // AI note of what is here (in the background)
+  } finally { R.busyRec = false; }
+}
+async function homeDescribeSpot(spot) {
+  const key = store.get('key', ''); const img = grabFrame(768, 0.7); if (!key || !img) return;
+  try {
+    const body = JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: img } },
+      { text: `This is the "${spot.name}" in a home, seen from where a blind person stands. In ONE short English sentence list the main things and where they are (left, right, ahead), e.g. "fridge on the left, stove ahead, sink on the right". Plain text only.` }] }],
+      generationConfig: { temperature: 0.2, maxOutputTokens: 120, thinkingConfig: { thinkingBudget: 0 } } });
+    const d = await callGeminiWithBackup(key, body, 1, true);
+    const t = (d.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(' ').trim();
+    if (t) { spot.note = t.slice(0, 200); homeSave(); }
+  } catch (e) { console.log('spot note', e); }
+}
+function homeRecordFinish() {
+  HOME.recording = null; homeSave(); embCache = null;
+  say(HL().done(HOME.map.spots.length));
+  homeUpdateActive(true);
+}
+function homeClear() { HOME.map = { spots: [], edges: [], items: HOME.map.items || [] }; HOME.cur = null; embCache = null; homeSave(); say(HL().cleared); }
+
+// ---------- Am I at home? ----------
+function homeUpdateActive(force) {
+  const was = HOME.active;
+  if (!homeHasMap()) HOME.active = false;
+  else if (!HOME.map.gps) HOME.active = true;
+  else if (loc && (loc.acc || 999) < 120) HOME.active = distM(loc, HOME.map.gps) < 70;
+  if (HOME.active !== was || force) {
+    if (HOME.active !== was) alertOnce('homeMode', HOME.active ? HL().homeOn : HL().homeOff, 30000, false);
+    if (HOME.active) homeEmbedder();
+  }
+}
+setInterval(() => homeUpdateActive(false), 5000);
+
+// ---------- Recognise where I am (every 1.5 s at home) ----------
+setInterval(() => {
+  if (!HOME.active || HOME.recording || pocket || !HOME.embedder) return;
+  const e = embedNow(); if (!e) return;
+  let best = null, bs = 0, second = 0;
+  for (const s of spotEmbs()) { let m = 0; for (const x of s.e) m = Math.max(m, cos(e, x)); if (m > bs) { second = bs; bs = m; best = s.id; } else if (m > second) second = m; }
+  if (best && bs > 0.8 && bs - second > 0.03) {
+    HOME.recog.n = HOME.recog.best === best ? HOME.recog.n + 1 : 1; HOME.recog.best = best;
+    if (HOME.recog.n === 2 && HOME.cur !== best) {
+      HOME.cur = best; if (HOME.guide) homeGuideSnap(best);
+      else if (moveState === 'walking' || walkMode) alertOnce('at_' + best, HL().at(spotById(best).name), 15000, false);
+    }
+  }
+}, 1500);
+
+// ---------- Route between places (fewest steps) ----------
+function homePath(from, to) {
+  const dist = {}, prev = {}, Q = new Set(HOME.map.spots.map(s => s.id));
+  Q.forEach(id => dist[id] = Infinity); dist[from] = 0;
+  while (Q.size) {
+    let u = null; Q.forEach(id => { if (u === null || dist[id] < dist[u]) u = id; });
+    if (dist[u] === Infinity) break; Q.delete(u); if (u === to) break;
+    HOME.map.edges.forEach(e => {
+      const v = e.a === u ? e.b : e.b === u ? e.a : null; if (!v || !Q.has(v)) return;
+      const nd = dist[u] + e.steps; if (nd < dist[v]) { dist[v] = nd; prev[v] = { from: u, edge: e }; }
+    });
+  }
+  if (dist[to] === Infinity) return null;
+  const legs = []; let c = to;
+  while (c !== from) { const p = prev[c]; const fwd = p.edge.a === p.from; legs.unshift({ to: c, steps: p.edge.steps, head: fwd ? p.edge.head : (p.edge.head + 180) % 360 }); c = p.from; }
+  return legs;
+}
+
+// ---------- Guide to a place, in steps ----------
+function homeGo(name, fromTalk) {
+  if (!homeHasMap()) { if (!fromTalk) say(HL().noMap); return HL().noMap; }
+  const target = findSpot(name);
+  if (!target) { const msg = HL().noPlace(name, HOME.map.spots.map(s => s.name).join(', ')); if (!fromTalk) say(msg); return msg; }
+  if (!HOME.cur) { const msg = HL().unknownHere; if (!fromTalk) say(msg); return msg; }
+  if (HOME.cur === target.id) { const msg = HL().reached(target.name) + (target.note ? ' ' + target.note : ''); if (!fromTalk) say(msg); return msg; }
+  const legs = homePath(HOME.cur, target.id);
+  if (!legs) { const msg = HL().noPlace(name, HOME.map.spots.map(s => s.name).join(', ')); if (!fromTalk) say(msg); return msg; }
+  if (walkMode) endWalk(false);
+  HOME.guide = { target: target.id, legs, i: 0, phase: 'turn', stepsAt: stepCount, said: {}, lastTurnSay: 0 };
+  headSamples = [];
+  setTimeout(() => { navSay(HL().goStart(target.name), true); }, fromTalk ? 600 : 0);
+  return 'OK: guiding to ' + target.name;
+}
+function homeGuideSnap(spotId) {            // camera saw a place on the way → jump there
+  const G = HOME.guide; if (!G) return;
+  const idx = G.legs.findIndex(l => l.to === spotId);
+  if (idx >= 0) { G.i = idx; homeArrive(); }
+}
+function homeArrive() {
+  const G = HOME.guide, leg = G.legs[G.i], sp = spotById(leg.to);
+  HOME.cur = leg.to;
+  if (G.i >= G.legs.length - 1) { HOME.guide = null; navSay(HL().reached(sp.name) + (sp.note ? ' ' + sp.note : ''), true); EAR.ready(); return; }
+  navSay(HL().via(sp.name), false);
+  G.i++; G.phase = 'turn'; G.stepsAt = stepCount; G.said = {};
+}
+function homeOnStep() {
+  if (HOME.recording && compass != null) headSamples.push(compass);
+  const G = HOME.guide; if (!G || G.phase !== 'walk') return;
+  const leg = G.legs[G.i], left = leg.steps - (stepCount - G.stepsAt);
+  if (left <= 0) { homeArrive(); return; }
+  if ((left === 5 || left === 3) && !G.said['m' + left] && leg.steps > 6) { G.said['m' + left] = 1; navSay(HL().more(left), false); }
+}
+setInterval(() => {
+  const G = HOME.guide; if (!G || G.phase !== 'turn' || compass == null) return;
+  const leg = G.legs[G.i];
+  const diff = ((leg.head - compass + 540) % 360) - 180;   // + = need to turn right
+  const now = Date.now();
+  if (Math.abs(diff) <= 25) { G.phase = 'walk'; G.stepsAt = stepCount; navSay(HL().walk(leg.steps), true); return; }
+  if (now - G.lastTurnSay < 2500 || speakingNow) return;
+  G.lastTurnSay = now;
+  const a = Math.abs(diff);
+  navSay(a > 150 ? HL().turnA : diff > 0 ? (a < 55 ? HL().turnRs : HL().turnR) : (a < 55 ? HL().turnLs : HL().turnL), false);
+}, 300);
+
+// ---------- Object memory ----------
+function rememberItem(item, placeName) {
+  item = normName(item); placeName = (placeName || '').trim(); if (!item || !placeName) return 'Need item and place.';
+  HOME.map.items = (HOME.map.items || []).filter(x => normName(x.item) !== item);
+  HOME.map.items.push({ item, place: placeName, at: Date.now() }); homeSave();
+  const msg = HL().itemSaved(item, placeName); return msg;
+}
+function findItem(item) {
+  item = normName(item);
+  const it = (HOME.map.items || []).find(x => normName(x.item) === item) || (HOME.map.items || []).find(x => normName(x.item).includes(item) || item.includes(normName(x.item)));
+  if (!it) return HL().itemNo(item);
+  const d = new Date(it.at).toLocaleDateString(lang === 'en' ? 'en-IN' : lang + '-IN', { day: 'numeric', month: 'long' });
+  return HL().itemAt(it.item, it.place, d);
+}
+
+// ---------- What the AI knows about the home ----------
+function homeContext() {
+  if (!homeHasMap()) return '';
+  let s = ` HOME MAP${HOME.active ? ' (the person is AT HOME now)' : ''}: places: ` + HOME.map.spots.map(sp => sp.name + (sp.note ? ' [' + sp.note + ']' : '')).join('; ') + '.';
+  s += ' Links in steps: ' + HOME.map.edges.map(e => `${(spotById(e.a) || {}).name}→${(spotById(e.b) || {}).name} ${e.steps} steps`).join('; ') + '.';
+  if (HOME.cur) s += ` Person is near: ${(spotById(HOME.cur) || {}).name}.`;
+  if (HOME.guide) s += ` Guiding to: ${(spotById(HOME.guide.target) || {}).name}.`;
+  if ((HOME.map.items || []).length) s += ' Remembered items: ' + HOME.map.items.map(x => `${x.item} → ${x.place}`).join('; ') + '.';
+  return s;
+}
+
 // ---------- Conversation (Talk mode) ----------
 function stopListening() {
   try { recog && recog.abort(); } catch {}
@@ -2146,6 +2432,7 @@ function openSettings() {
   $('glOn').checked = store.get('glOn', '1') === '1';
   $('objOn').checked = store.get('objOn', '1') === '1';
   $('sensorList').textContent = sensorReport();
+  $('homeStatus').textContent = homeHasMap() ? `${HOME.map.spots.length} places saved: ${HOME.map.spots.map(x => x.name).join(', ')}` : 'No home map yet.';
   $('settings').showModal();
 }
 function applyVolKeys() {
@@ -2153,6 +2440,8 @@ function applyVolKeys() {
   if (NATIVE && NP.VolumeKeys) { try { NP.VolumeKeys.setEnabled({ enabled: on }); } catch {} }
 }
 $('setCancel').onclick = () => $('settings').close();
+$('homeRec').onclick = (e) => { e.preventDefault(); $('settings').close(); homeRecordStart(); };
+$('homeClear').onclick = (e) => { e.preventDefault(); homeClear(); $('homeStatus').textContent = 'No home map yet.'; };
 $('checkKey').onclick = (e) => { e.preventDefault(); checkKeyNow(); };
 $('setSave').onclick = async () => {
   store.set('key', $('apiKey').value.trim());
@@ -2214,6 +2503,7 @@ function repeatLast() {
   else say(T[lang].nothing);
 }
 function stopAll() {
+  HOME.guide = null;
   stopSpeaking(); liveResume = false; if (talkMode) endTalk(false, true); if (walkMode) endWalk(false);
   EAR.tick(); setOrb('idle'); statusEl.textContent = '✋';
 }
@@ -2238,6 +2528,10 @@ function gesture(name) {
   if ($('settings').open) return;
   if (cancelEmergency()) return;
   unlockAudio();
+  if (HOME.recording) {                       // helper is recording the home
+    if (name === 'tap1') { homeRecordTap(); return; }
+    if (name === 'tap2') { homeRecordFinish(); return; }
+  }
   ACTIONS[a]();
 }
 
@@ -2293,7 +2587,12 @@ function gesture(name) {
 
 // ---------- Big buttons (TalkBack mode) ----------
 const BTN = { kSos: 'sos', kLook: 'look', kTalk: 'talk', kRead: 'read', kWhere: 'where', kDetail: 'detail', kWalk: 'walk', kRepeat: 'repeat', kStop: 'stop', kLang: 'lang' };
-Object.entries(BTN).forEach(([id, a]) => $(id).addEventListener('click', () => { unlockAudio(); if (a !== 'sos' && cancelEmergency()) return; ACTIONS[a](); }));
+Object.entries(BTN).forEach(([id, a]) => $(id).addEventListener('click', () => {
+  unlockAudio(); if (a !== 'sos' && cancelEmergency()) return;
+  if (HOME.recording && a === 'look') { homeRecordTap(); return; }
+  if (HOME.recording && a === 'talk') { homeRecordFinish(); return; }
+  ACTIONS[a]();
+}));
 
 // ---------- Phone volume buttons ----------
 window.addEventListener('drishtiKey', (e) => {
