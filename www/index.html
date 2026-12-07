@@ -82,8 +82,9 @@
   .k .ic { font-size:30px; line-height:1; }
   .k.primary { background:var(--gold); color:#000; border-color:var(--gold); }
   .k.live { background:var(--red); color:#fff; border-color:var(--red); }
+  .k.sos { min-height:64px; flex-direction:row; background:#3a0d0d; border-color:var(--red); color:#fff; }
   .k:active { transform:scale(.97); }
-  body.buttons #pad { padding-bottom:340px; }
+  body.buttons #pad { padding-bottom:410px; }
   body.buttons .orb { width:min(30vw,130px); height:min(30vw,130px); margin-bottom:14px; }
   body.buttons #status { font-size:22px; max-height:22vh; }
 
@@ -144,6 +145,7 @@
   <button class="k" id="kRepeat"><span class="ic"></span><span class="tx"></span></button>
   <button class="k" id="kStop"><span class="ic"></span><span class="tx"></span></button>
   <button class="k" id="kLang"><span class="ic"></span><span class="tx"></span></button>
+  <button class="k sos" id="kSos" style="grid-column: span 3"><span class="ic"></span><span class="tx"></span></button>
 </nav>
 
 <canvas id="canvas" class="sr" aria-hidden="true"></canvas>
@@ -193,6 +195,18 @@
   <button id="checkKey" class="chk">Check Google Maps key</button>
   <small id="keyStatus" style="font-weight:700;color:#fff;font-size:15px"></small>
 
+  <label for="sosNumber">Emergency contact number (SOS)</label>
+  <input id="sosNumber" type="text" inputmode="tel" autocomplete="off" placeholder="e.g. 98xxxxxxxx">
+  <small>After a fall with no answer, or "help me" / three-finger hold, Drishti sends an SMS with location and calls this number.</small>
+  <label for="userName">User's name (for the SOS message)</label>
+  <input id="userName" type="text" autocomplete="off" placeholder="Name">
+
+  <div class="row"><input type="checkbox" id="objOn"><label for="objOn" style="margin:0">Instant on-phone alerts (chair, person, vehicle close)</label></div>
+  <div class="row"><input type="checkbox" id="hornOn"><label for="hornOn" style="margin:0">Listen for horns, sirens and trains</label></div>
+
+  <label>Sensors on this phone</label>
+  <small id="sensorList" style="white-space:pre-line;color:#fff"></small>
+
   <div class="row"><input type="checkbox" id="volKeys"><label for="volKeys" style="margin:0">Volume buttons control the app (Up = Talk, Down = Look)</label></div>
   <small>When on, phone volume is changed from the phone's settings, not the buttons.</small>
 
@@ -208,7 +222,7 @@
 
 <script>
 /* ============================================================
-   Drishti – AI Eyes  (v2.5)
+   Drishti – AI Eyes  (v2.6)
    Camera → Gemini Vision → spoken answer in EN / HI / TA
    + hands-free conversation mode with memory
    ============================================================ */
@@ -320,6 +334,7 @@ Do not read GPS numbers unless asked. Say "about" for distances; map and GPS can
 TRAFFIC SIGNALS: say the light colour you see, but ALWAYS add that they must confirm with a person or the signal sound before crossing.
 NAVIGATION: you are their guide. If the person asks to go to, reach, or be guided to a place, set "action" to "navigate", "place" to the destination (add area/city from CONTEXT if useful) and "mode" to "walk", "transit" (bus or train) or "drive" (car, auto, taxi, bike). If they say they are already in a vehicle, use "drive" or "transit". In "reply" say in one short sentence that you are starting directions.
 If they ask to stop directions, set "action" to "stop_nav". If they ask "did I reach", "how far", "am I going right", "next turn", answer from the NAVIGATION part of CONTEXT.
+If they ask for emergency help (help me, SOS, call my family, I fell), set "action" to "sos".
 If they clearly ask to open Google Maps, set "action" to "open_maps" and "place". Otherwise "action" is "".
 
 WRITTEN TEXT RULE:
@@ -511,13 +526,14 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && !cameraLive()) startCamera(true);
 });
 
-function grabFrame() {
+function grabFrame(max, q) {
+  max = max || 1024; q = q || 0.8;
   const w = video.videoWidth, h = video.videoHeight;
   if (!w || !h) return null;
-  const max = 1024, s = Math.min(1, max / Math.max(w, h));
+  const s = Math.min(1, max / Math.max(w, h));
   canvas.width = Math.round(w * s); canvas.height = Math.round(h * s);
   canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
+  return canvas.toDataURL('image/jpeg', q).split(',')[1];
 }
 
 // ---------- AI reply parsing ----------
@@ -544,8 +560,9 @@ async function askAI(question, onDone, opts = {}) {
   if (!key) { say(T[lang].noKey); openSettings(); return; }
   if (busy) return;
 
-  let img = grabFrame();
-  if (!img) { await startCamera(true); img = grabFrame(); }
+  const fsz = opts.walk ? 640 : 1024, fq = opts.walk ? 0.6 : 0.8;
+  let img = grabFrame(fsz, fq);
+  if (!img) { await startCamera(true); img = grabFrame(fsz, fq); }
   if (!img) { say(T[lang].noCam); return; }
 
   // Forget old chat after long silence
@@ -568,11 +585,11 @@ async function askAI(question, onDone, opts = {}) {
   const body = JSON.stringify({
     systemInstruction: { parts: [{ text: STYLE(T[lang].name) }] },
     contents,
-    generationConfig: { temperature: 0.4, maxOutputTokens: 1024, responseMimeType: 'application/json' }
+    generationConfig: { temperature: 0.4, maxOutputTokens: 1024, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
   });
 
   try {
-    const data = await callGeminiWithBackup(key, body, opts.walk ? 1 : 2);
+    const data = await callGeminiWithBackup(key, body, opts.walk ? 1 : 2, opts.walk);
     const raw = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(' ').trim();
     if (!raw) throw new Error('empty');
 
@@ -619,6 +636,7 @@ async function askAI(question, onDone, opts = {}) {
       return;
     }
     if (action === 'stop_nav') { endNav(false); }
+    if (action === 'sos') { if (talkMode) endTalk(false, true); askSOS(); return; }
     if (action === 'open_maps' && dest) {
       if (talkMode) endTalk(false, true);
       sayQueue(items, lastAnswer, () => openMaps(dest));
@@ -645,14 +663,17 @@ async function askAI(question, onDone, opts = {}) {
 // ---------- Gemini with automatic retry + backup models ----------
 const BACKUP_MODELS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite'];
 let goodModel = null; // last model that worked this session
+let goodFast = null;   // fastest model that worked for Live
+const FAST_MODELS = ['gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-flash-latest'];
+function stripThinking(b) { try { const j = JSON.parse(b); if (j.generationConfig) delete j.generationConfig.thinkingConfig; return JSON.stringify(j); } catch { return b; } }
 
 function aiError(kind, message) { const e = new Error(message); e.kind = kind; return e; }
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
-async function callGeminiWithBackup(key, body, rounds) {
+async function callGeminiWithBackup(key, body, rounds, fast) {
   rounds = rounds || 2;
   const mine = (store.get('model', 'gemini-flash-latest') || '').trim() || 'gemini-flash-latest';
-  const order = [...new Set([goodModel, mine, ...BACKUP_MODELS].filter(Boolean))];
+  const order = fast ? [...new Set([goodFast, ...FAST_MODELS, goodModel, mine].filter(Boolean))] : [...new Set([goodModel, mine, ...BACKUP_MODELS].filter(Boolean))];
   let lastErr = null, toldBusy = false;
 
   for (let round = 0; round < rounds; round++) {
@@ -665,11 +686,13 @@ async function callGeminiWithBackup(key, body, rounds) {
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
           const raw = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
-          if (raw) { goodModel = model; return data; }
+          if (raw) { if (fast) goodFast = model; else goodModel = model; return data; }
           lastErr = aiError('busy', 'Empty reply from ' + model);
           continue;
         }
         const m = (data.error && data.error.message) || ('HTTP ' + res.status);
+        // Some models do not accept the "no thinking" setting → send again without it
+        if (res.status === 400 && /thinking/i.test(m) && body.includes('thinkingConfig')) { body = stripThinking(body); lastErr = aiError('busy', m); continue; }
         // Wrong / expired key → no point trying other models
         if (res.status === 401 || res.status === 403 || /api key/i.test(m)) throw aiError('key', m);
         // Busy, rate-limited, server error or model not found → try next model
@@ -811,7 +834,7 @@ function locationContext() {
   }
   const nb = nearbyText(6);
   if (nb.length) s += ' NEARBY PLACES (map): ' + nb.join('; ') + '.';
-  return s + navContext();
+  return s + navContext() + detContext();
 }
 
 // ---------- Google Maps walking navigation ----------
@@ -842,7 +865,7 @@ function softTick() { try { unlockAudio(); if (!actx) return; const o = actx.cre
 function walkTick() {
   clearTimeout(walkTimer);
   if (!walkMode || talkMode) return;
-  if (busy || speakingNow || ($('settings') && $('settings').open)) { walkTimer = setTimeout(walkTick, 800); return; }
+  if (busy || speakingNow || pocket || fallPending || ($('settings') && $('settings').open)) { walkTimer = setTimeout(walkTick, 800); return; }
   const inVehicle = loc && (loc.speed || 0) > 5;          // faster than ~18 km/h
   const still = !loc || (loc.speed || 0) < 0.4;
   const prev = walkPrev.slice(-3).join(' | ') || 'nothing yet';
@@ -1178,7 +1201,7 @@ function navTick() {
   const toTurn = Math.max(0, step.endAlong - p.along);
   const next = nav.steps[i + 1];
   if (next && next.travel !== 'TRANSIT' && next.instr) {
-    if (toTurn <= 50 && toTurn > 18 && !nav.said['pre_' + (i + 1)]) { nav.said['pre_' + (i + 1)] = 1; navSay(NW().inX(fmtDist(toTurn), next.instr)); }
+    if (toTurn <= 50 && toTurn > 18 && !nav.said['pre_' + (i + 1)]) { nav.said['pre_' + (i + 1)] = 1; navSay(NW().inX(toTurn <= 30 ? fmtSteps(toTurn) : fmtDist(toTurn), next.instr)); }
     else if (toTurn <= 15 && !nav.said['now_' + (i + 1)]) { nav.said['now_' + (i + 1)] = 1; nav.said['pre_' + (i + 1)] = 1; navSay(NW().now(next.instr), true); }
   } else if (next && next.travel === 'TRANSIT' && toTurn <= 30 && !nav.said['take_' + (i + 1)]) {
     nav.said['take_' + (i + 1)] = 1; navSay(NW().take(next.transit), true);
@@ -1195,7 +1218,7 @@ function navTick() {
   // Calm reassurance every ~75 s
   if (now - nav.lastReassure > 75000 && p.dist < 25) {
     nav.lastReassure = now;
-    navSay(next ? NW().onRoute(fmtDist(toTurn)) : NW().onRouteEnd(fmtDist(toDest)));
+    navSay(next ? NW().onRoute(toTurn <= 30 ? fmtSteps(toTurn) : fmtDist(toTurn)) : NW().onRouteEnd(toDest <= 30 ? fmtSteps(toDest) : fmtDist(toDest)));
   }
 }
 
@@ -1222,6 +1245,376 @@ function navContext() {
   if (nav.off) s += ' The person may be off the route.';
   return s;
 }
+
+
+// ======================================================================
+// v2.6  Phone sensors + on-phone AI (instant, works without internet)
+// Every feature checks if the phone has the sensor and uses a backup if not.
+// ======================================================================
+const SW = {
+  en: {
+    tRight: (d) => `Turned right. Now facing ${d}.`, tLeft: (d) => `Turned left. Now facing ${d}.`, tAround: (d) => `Turned around. Now facing ${d}.`,
+    dark: 'It is dark here. Torch on.', bright: 'Light is back. Torch off.', darkNoTorch: 'It is dark here. The camera cannot see well.',
+    up: 'You are going up stairs.', down: 'You are going down stairs.',
+    fallAsk: 'Did you fall? Are you okay? Tap the screen if you are okay. Otherwise I will call for help in 20 seconds.',
+    fallOk: 'Okay, good. I will not call.', sosCount: 'Calling for help in 10 seconds. Tap the screen to cancel.',
+    sosSend: 'Sending a help message with your location and calling now.', sosNo: 'No emergency number is saved. Please ask your helper to add one in settings.',
+    sosFail: 'I could not send the message. Please call for help.',
+    horn: 'Vehicle horn close by. Be careful.', siren: 'Siren nearby. Ambulance or police may be coming.', train: 'Train sound nearby. Stay away from the track.',
+    dog: 'Dog barking nearby.', alarm: 'An alarm is ringing nearby.',
+    pocket: 'Camera is covered. Live guide is waiting.',
+    near: (o, s) => `${o.charAt(0).toUpperCase() + o.slice(1)} ${s}, close.`, inFront: (l) => `In front: ${l}.`,
+    sides: { ahead: 'ahead', left: 'on your left', right: 'on your right' }, steps: (n) => `${n} steps`
+  },
+  hi: {
+    tRight: (d) => `दाएँ मुड़े। अब ${d} की ओर।`, tLeft: (d) => `बाएँ मुड़े। अब ${d} की ओर।`, tAround: (d) => `पीछे मुड़े। अब ${d} की ओर।`,
+    dark: 'यहाँ अँधेरा है। टॉर्च चालू।', bright: 'रोशनी आ गई। टॉर्च बंद।', darkNoTorch: 'यहाँ अँधेरा है। कैमरा ठीक से नहीं देख पा रहा।',
+    up: 'आप सीढ़ी ऊपर चढ़ रहे हैं।', down: 'आप सीढ़ी नीचे उतर रहे हैं।',
+    fallAsk: 'क्या आप गिर गए? आप ठीक हैं? ठीक हैं तो स्क्रीन छुएँ। नहीं तो 20 सेकंड में मदद के लिए कॉल करूँगा।',
+    fallOk: 'ठीक है। कॉल नहीं करूँगा।', sosCount: '10 सेकंड में मदद के लिए कॉल करूँगा। रोकने के लिए स्क्रीन छुएँ।',
+    sosSend: 'आपकी लोकेशन के साथ मदद का संदेश भेज रहा हूँ और कॉल कर रहा हूँ।', sosNo: 'कोई इमरजेंसी नंबर सेव नहीं है। मददगार से सेटिंग में नंबर डलवाएँ।',
+    sosFail: 'संदेश नहीं भेज पाया। कृपया मदद के लिए कॉल करें।',
+    horn: 'पास में गाड़ी का हॉर्न। सावधान रहें।', siren: 'पास में सायरन। एम्बुलेंस या पुलिस आ सकती है।', train: 'पास में ट्रेन की आवाज़। पटरी से दूर रहें।',
+    dog: 'पास में कुत्ता भौंक रहा है।', alarm: 'पास में अलार्म बज रहा है।',
+    pocket: 'कैमरा ढका है। लाइव गाइड रुका है।',
+    near: (o, s) => `${o} ${s}, पास में।`, inFront: (l) => `सामने: ${l}।`,
+    sides: { ahead: 'सामने', left: 'बाएँ', right: 'दाएँ' }, steps: (n) => `${n} कदम`
+  },
+  ta: {
+    tRight: (d) => `வலது பக்கம் திரும்பினீர்கள். இப்போது ${d} நோக்கி.`, tLeft: (d) => `இடது பக்கம் திரும்பினீர்கள். இப்போது ${d} நோக்கி.`, tAround: (d) => `பின்னால் திரும்பினீர்கள். இப்போது ${d} நோக்கி.`,
+    dark: 'இங்கே இருட்டாக உள்ளது. டார்ச் ஆன்.', bright: 'வெளிச்சம் வந்துவிட்டது. டார்ச் ஆஃப்.', darkNoTorch: 'இங்கே இருட்டாக உள்ளது. கேமரா சரியாக பார்க்க முடியவில்லை.',
+    up: 'நீங்கள் படி ஏறுகிறீர்கள்.', down: 'நீங்கள் படி இறங்குகிறீர்கள்.',
+    fallAsk: 'நீங்கள் விழுந்தீர்களா? நலமா? நலமாக இருந்தால் திரையை தொடுங்கள். இல்லையென்றால் 20 வினாடியில் உதவிக்கு அழைப்பேன்.',
+    fallOk: 'சரி. அழைக்க மாட்டேன்.', sosCount: '10 வினாடியில் உதவிக்கு அழைப்பேன். நிறுத்த திரையை தொடுங்கள்.',
+    sosSend: 'உங்கள் இடத்துடன் உதவி செய்தி அனுப்பி அழைக்கிறேன்.', sosNo: 'அவசர எண் சேமிக்கப்படவில்லை. உதவியாளரிடம் செட்டிங்ஸில் எண் சேர்க்க சொல்லுங்கள்.',
+    sosFail: 'செய்தி அனுப்ப முடியவில்லை. உதவிக்கு அழையுங்கள்.',
+    horn: 'அருகில் வாகன ஹாரன். கவனமாக இருங்கள்.', siren: 'அருகில் சைரன். ஆம்புலன்ஸ் அல்லது போலீஸ் வரலாம்.', train: 'அருகில் ரயில் சத்தம். தண்டவாளத்திலிருந்து விலகி இருங்கள்.',
+    dog: 'அருகில் நாய் குரைக்கிறது.', alarm: 'அருகில் அலாரம் ஒலிக்கிறது.',
+    pocket: 'கேமரா மூடப்பட்டுள்ளது. நேரலை வழிகாட்டி காத்திருக்கிறது.',
+    near: (o, s) => `${o} ${s}, அருகில்.`, inFront: (l) => `முன்னால்: ${l}.`,
+    sides: { ahead: 'முன்னால்', left: 'இடது பக்கம்', right: 'வலது பக்கம்' }, steps: (n) => `${n} அடிகள்`
+  }
+};
+const SWL = () => SW[lang];
+const DIRL = {
+  hi: ['उत्तर', 'उत्तर-पूर्व', 'पूर्व', 'दक्षिण-पूर्व', 'दक्षिण', 'दक्षिण-पश्चिम', 'पश्चिम', 'उत्तर-पश्चिम'],
+  ta: ['வடக்கு', 'வடகிழக்கு', 'கிழக்கு', 'தென்கிழக்கு', 'தெற்கு', 'தென்மேற்கு', 'மேற்கு', 'வடமேற்கு']
+};
+function dirLocal(deg) { const i = Math.round((((deg % 360) + 360) % 360) / 45) % 8; return DIRL[lang] ? DIRL[lang][i] : DIRS[i]; }
+
+// Object names (COCO labels) in simple words
+const OBJW = {
+  en: { 'dining table': 'table', couch: 'sofa', motorcycle: 'bike', bicycle: 'cycle', 'potted plant': 'plant', refrigerator: 'fridge', tv: 'TV', 'traffic light': 'traffic signal', 'fire hydrant': 'fire hydrant', 'stop sign': 'stop sign' },
+  hi: { person: 'आदमी', chair: 'कुर्सी', 'dining table': 'मेज़', couch: 'सोफ़ा', bed: 'बिस्तर', car: 'कार', bus: 'बस', truck: 'ट्रक', motorcycle: 'बाइक', bicycle: 'साइकिल', dog: 'कुत्ता', cow: 'गाय', cat: 'बिल्ली', bench: 'बेंच', 'potted plant': 'गमला', refrigerator: 'फ़्रिज', toilet: 'टॉयलेट', sink: 'सिंक', tv: 'टीवी', 'traffic light': 'ट्रैफ़िक सिग्नल', bottle: 'बोतल', laptop: 'लैपटॉप', suitcase: 'सूटकेस', umbrella: 'छाता' },
+  ta: { person: 'ஒருவர்', chair: 'நாற்காலி', 'dining table': 'மேசை', couch: 'சோபா', bed: 'கட்டில்', car: 'கார்', bus: 'பஸ்', truck: 'லாரி', motorcycle: 'பைக்', bicycle: 'சைக்கிள்', dog: 'நாய்', cow: 'மாடு', cat: 'பூனை', bench: 'பெஞ்ச்', 'potted plant': 'செடி தொட்டி', refrigerator: 'ஃப்ரிட்ஜ்', toilet: 'கழிப்பறை', sink: 'சிங்க்', tv: 'டிவி', 'traffic light': 'சிக்னல்', bottle: 'பாட்டில்', laptop: 'லேப்டாப்', suitcase: 'சூட்கேஸ்', umbrella: 'குடை' }
+};
+function objWord(label) { const m = OBJW[lang] || {}; return m[label] || (OBJW.en[label] || label); }
+// Only warn about things you can bump into or that move towards you
+const OBSTACLES = new Set(['person', 'chair', 'dining table', 'couch', 'bed', 'bench', 'car', 'bus', 'truck', 'motorcycle', 'bicycle', 'dog', 'cow', 'cat', 'horse', 'potted plant', 'refrigerator', 'toilet', 'suitcase', 'fire hydrant', 'stop sign', 'traffic light', 'umbrella', 'sink', 'oven', 'tv']);
+const MOVERS = new Set(['car', 'bus', 'truck', 'motorcycle', 'bicycle', 'cow', 'dog', 'horse']);
+
+// ---------- Alerts: short, never repeated too often ----------
+const alertSeen = {};
+function alertOnce(key, text, cooldownMs, urgent) {
+  const now = Date.now();
+  if (alertSeen[key] && now - alertSeen[key] < cooldownMs) return false;
+  alertSeen[key] = now;
+  if (talkMode && !urgent) return false;
+  if (urgent) { stopSpeaking(); EAR.error(); sayQueue([{ text, code: T[lang].code }], '⚠️ ' + text); }
+  else { tones([[990, 60]]); navSay(text, false); }
+  return true;
+}
+
+// ---------- Sensor availability ----------
+const SENS = { accelerometer: false, gyroscope: false, compass: false, light: false, proximity: false, barometer: false, objects: false, sounds: false };
+function sensorReport() {
+  const ok = (b) => b ? '✅' : '❌';
+  return `Movement ${ok(SENS.accelerometer)} · Turn sensor ${ok(SENS.gyroscope)}${SENS.gyroscope ? '' : ' (compass used)'} · Compass ${ok(SENS.compass)}${SENS.compass ? '' : ' (GPS used)'}\n` +
+    `Light ${ok(SENS.light)}${SENS.light ? '' : ' (camera used)'} · Pocket ${ok(SENS.proximity)} · Stairs (barometer) ${ok(SENS.barometer)}\n` +
+    `On-phone object alerts ${ok(SENS.objects)} · Horn/siren listening ${ok(SENS.sounds)}`;
+}
+
+// ---------- 1) Turns (compass, gyro-fused on most phones) ----------
+const headHist = [];
+let lastTurnAlert = 0;
+setInterval(() => {
+  const h = compass; const now = Date.now();
+  if (h == null) return;
+  headHist.push({ t: now, h });
+  while (headHist.length && now - headHist[0].t > 2500) headHist.shift();
+  if (now - lastTurnAlert < 2500 || headHist.length < 6) return;
+  const old = headHist.find(x => now - x.t <= 1600);
+  const recent = headHist.find(x => now - x.t <= 400);
+  if (!old || !recent) return;
+  const signed = ((h - old.h + 540) % 360) - 180;              // + = clockwise = right
+  const settle = Math.abs(((h - recent.h + 540) % 360) - 180);
+  if (Math.abs(signed) > 60 && settle < 15) {
+    lastTurnAlert = now;
+    const d = dirLocal(h);
+    const msg = Math.abs(signed) > 150 ? SWL().tAround(d) : signed > 0 ? SWL().tRight(d) : SWL().tLeft(d);
+    const front = objSummary();
+    if (walkMode || nav || homeActive()) {
+      alertOnce('turn', msg + (front ? ' ' + front : ''), 2000, false);
+      scanNow();                                                // fresh look right after a turn
+    }
+  }
+}, 200);
+
+// ---------- 2) Steps, walking, falls (accelerometer – every phone) ----------
+let stepCount = 0, lastStepAt = 0, aLow = true, moveState = 'still', stepsWin = [];
+let ffStart = 0, impactAt = 0, fallPending = null;
+let stepLen = parseFloat(store.get('stepLen', '0.7')) || 0.7;
+const fmtSteps = (m) => SWL().steps(Math.max(1, Math.round(m / stepLen)));
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
+  SENS.accelerometer = true;
+  if (e.rotationRate && (e.rotationRate.alpha || e.rotationRate.beta || e.rotationRate.gamma)) SENS.gyroscope = true;
+  const g = Math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z), now = Date.now();
+  // steps: a peak above 11.2 after dipping under 10.2, at least 280 ms apart
+  if (g < 10.2) aLow = true;
+  if (aLow && g > 11.2 && now - lastStepAt > 280) {
+    aLow = false; lastStepAt = now; stepCount++; stepsWin.push(now);
+    try { homeOnStep(); } catch {}
+  }
+  while (stepsWin.length && now - stepsWin[0] > 2500) stepsWin.shift();
+  const ns = stepsWin.length >= 3 ? 'walking' : (now - lastStepAt > 2000 ? 'still' : moveState);
+  if (ns !== moveState) { moveState = ns; if (ns === 'walking') scanNow(); }
+  // fall: free-fall (<3), then impact (>22) within 1 s, then lying still
+  if (g < 3) { if (!ffStart) ffStart = now; } else if (ffStart && now - ffStart < 80) ffStart = 0;
+  if (ffStart && now - ffStart >= 80 && g > 22 && now - ffStart < 1200) { impactAt = now; ffStart = 0; }
+  if (ffStart && now - ffStart > 1500) ffStart = 0;
+  if (impactAt && now - impactAt > 2500) {
+    const since = now - impactAt; impactAt = 0;
+    if (since < 4000 && now - lastStepAt > 2000 && !fallPending) fallDetected();
+  }
+}
+window.addEventListener('devicemotion', onMotion, true);
+
+// Learn step length from GPS while walking (keeps "steps" accurate)
+let calib = null;
+setInterval(() => {
+  if (!loc || (loc.acc || 99) > 12 || moveState !== 'walking') { calib = null; return; }
+  if (!calib) { calib = { p: { lat: loc.lat, lng: loc.lng }, s: stepCount }; return; }
+  const d = distM(calib.p, loc), s = stepCount - calib.s;
+  if (d > 60 && s > 40) {
+    const L = d / s;
+    if (L > 0.45 && L < 0.95) { stepLen = stepLen * 0.7 + L * 0.3; store.set('stepLen', stepLen.toFixed(2)); }
+    calib = null;
+  }
+}, 5000);
+
+// ---------- 3) Fall + SOS ----------
+function fallDetected() {
+  fallPending = { at: Date.now(), timer: null };
+  stopSpeaking(); EAR.error();
+  sayQueue([{ text: SWL().fallAsk, code: T[lang].code }], '⚠️ ' + SWL().fallAsk);
+  let beeps = 0;
+  const iv = setInterval(() => { if (!fallPending) { clearInterval(iv); return; } tones([[880, 150], [660, 150]]); buzz(300); if (++beeps > 18) clearInterval(iv); }, 1000);
+  fallPending.timer = setTimeout(() => { if (fallPending) { fallPending = null; clearInterval(iv); triggerSOS('fall'); } }, 20000);
+}
+let sosPending = null;
+function askSOS() {
+  if (sosPending) return;
+  stopSpeaking(); EAR.error();
+  sayQueue([{ text: SWL().sosCount, code: T[lang].code }], '🆘 ' + SWL().sosCount);
+  sosPending = setTimeout(() => { sosPending = null; triggerSOS('asked'); }, 10000);
+}
+// Any touch or button cancels a pending fall/SOS countdown
+function cancelEmergency() {
+  if (fallPending) { clearTimeout(fallPending.timer); fallPending = null; say(SWL().fallOk); return true; }
+  if (sosPending) { clearTimeout(sosPending); sosPending = null; say(SWL().fallOk); return true; }
+  return false;
+}
+async function triggerSOS(reason) {
+  const num = (store.get('sosNumber', '') || '').trim();
+  if (!num) { say(SWL().sosNo); return; }
+  say(SWL().sosSend);
+  const who = store.get('userName', '') || 'Drishti user';
+  let where = 'location not available';
+  if (loc) where = `https://maps.google.com/?q=${loc.lat.toFixed(6)},${loc.lng.toFixed(6)}` + (place.address ? ` (${place.address.split(',').slice(0, 3).join(',')})` : '');
+  const why = reason === 'fall' ? 'may have FALLEN and did not respond' : 'asked for HELP';
+  const text = `SOS from Drishti: ${who} ${why}. Location: ${where}. Time: ${new Date().toLocaleString('en-IN')}`;
+  if (NATIVE && NP.DrishtiSensors) {
+    try { await NP.DrishtiSensors.sendSms({ to: num, text }); } catch (e) { console.log('sms', e); say(SWL().sosFail); }
+    setTimeout(() => { try { NP.DrishtiSensors.callNumber({ to: num }); } catch (e) { console.log('call', e); } }, 4000);
+  } else {
+    window.open('sms:' + num + '?body=' + encodeURIComponent(text));
+  }
+}
+
+// ---------- 4) Light, pocket, stairs (native sensors, with backups) ----------
+let torchOn = false, darkSaid = 0, pocket = false, pocketTimer = null;
+async function setTorch(on) {
+  try {
+    const t = video.srcObject && video.srcObject.getVideoTracks()[0];
+    const caps = t && t.getCapabilities ? t.getCapabilities() : {};
+    if (!caps.torch) return false;
+    await t.applyConstraints({ advanced: [{ torch: !!on }] });
+    torchOn = !!on; return true;
+  } catch (e) { console.log('torch', e); return false; }
+}
+async function onLux(lux) {
+  if (lux < 8 && !torchOn && (walkMode || talkMode || homeActive())) {
+    const ok = await setTorch(true);
+    if (Date.now() - darkSaid > 120000) { darkSaid = Date.now(); alertOnce('dark', ok ? SWL().dark : SWL().darkNoTorch, 120000, false); }
+  } else if (lux > 60 && torchOn) { await setTorch(false); alertOnce('bright', SWL().bright, 120000, false); }
+}
+// Backup light meter: brightness of the camera picture
+const lumCanvas = document.createElement('canvas'); lumCanvas.width = 24; lumCanvas.height = 18;
+setInterval(() => {
+  if (SENS.light || !cameraLive() || torchOn) return;
+  try {
+    const c = lumCanvas.getContext('2d', { willReadFrequently: true }); c.drawImage(video, 0, 0, 24, 18);
+    const d = c.getImageData(0, 0, 24, 18).data; let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
+    const avg = sum / (d.length / 4);
+    onLux(avg < 22 ? 2 : 100);
+  } catch {}
+}, 4000);
+function onProx(near) {
+  clearTimeout(pocketTimer);
+  if (near) pocketTimer = setTimeout(() => { pocket = true; if (walkMode) { statusEl.textContent = '👖 ' + SWL().pocket; } }, 3000);
+  else if (pocket) { pocket = false; scanNow(); }
+}
+let pHist = [], stairsSaid = 0;
+function onPressure(hPa) {
+  const now = Date.now();
+  pHist.push({ t: now, p: hPa });
+  while (pHist.length && now - pHist[0].t > 15000) pHist.shift();
+  if (pHist.length < 8 || moveState !== 'walking' || now - stairsSaid < 25000) return;
+  const dp = pHist[pHist.length - 1].p - pHist[0].p;           // falling pressure = going up
+  if (Math.abs(dp) > 0.22) { stairsSaid = now; alertOnce('stairs', dp < 0 ? SWL().up : SWL().down, 20000, false); }
+}
+async function startNativeSensors() {
+  if (!(NATIVE && NP.DrishtiSensors)) return;
+  try {
+    const a = await NP.DrishtiSensors.getAvailable();
+    Object.assign(SENS, { gyroscope: a.gyroscope || SENS.gyroscope, compass: a.compass, light: a.light, proximity: a.proximity, barometer: a.barometer, accelerometer: a.accelerometer });
+    NP.DrishtiSensors.addListener('light', (d) => onLux(d.lux));
+    NP.DrishtiSensors.addListener('proximity', (d) => onProx(d.near));
+    NP.DrishtiSensors.addListener('pressure', (d) => onPressure(d.hPa));
+    await NP.DrishtiSensors.start();
+  } catch (e) { console.log('sensors', e); }
+}
+
+// ---------- 5) On-phone object detection (MediaPipe, ~6 times a second) ----------
+let detector = null, detBusy = false, lastDet = [], closeCount = {};
+async function startDetector() {
+  if (store.get('objOn', '1') !== '1') return;
+  try {
+    const mp = await import('./mp/vision/vision_bundle.js');
+    const fs = await mp.FilesetResolver.forVisionTasks('./mp/vision/wasm');
+    const make = (delegate) => mp.ObjectDetector.createFromOptions(fs, {
+      baseOptions: { modelAssetPath: 'models/efficientdet_lite0.tflite', delegate }, runningMode: 'VIDEO', scoreThreshold: 0.45, maxResults: 6 });
+    try { detector = await make('GPU'); } catch { detector = await make('CPU'); }
+    SENS.objects = true;
+    window.__mpVision = mp; window.__mpFiles = fs;            // reused by Home mode
+    setInterval(runDetector, 160);
+  } catch (e) { console.log('detector', e); }
+}
+function runDetector() {
+  if (!detector || detBusy || pocket || !cameraLive() || !(walkMode || talkMode || nav || homeActive())) return;
+  detBusy = true;
+  try {
+    const r = detector.detectForVideo(video, performance.now());
+    const W = video.videoWidth, H = video.videoHeight;
+    lastDet = (r.detections || []).map(d => {
+      const c = d.categories[0], b = d.boundingBox;
+      const cx = (b.originX + b.width / 2) / W, hRel = b.height / H, aRel = (b.width * b.height) / (W * H);
+      const side = cx < 0.33 ? 'left' : cx > 0.67 ? 'right' : 'ahead';
+      return { label: c.categoryName, score: c.score, side, close: hRel > 0.6 || aRel > 0.28 || ((b.originY + b.height) / H > 0.95 && hRel > 0.45), size: aRel };
+    });
+    const seen = new Set();
+    for (const o of lastDet) {
+      if (!OBSTACLES.has(o.label) || !o.close) continue;
+      if (o.side !== 'ahead' && !MOVERS.has(o.label)) continue;
+      const k = o.label + o.side; seen.add(k);
+      closeCount[k] = (closeCount[k] || 0) + 1;
+      if (closeCount[k] === 2) alertOnce('obj_' + k, SWL().near(objWord(o.label), SWL().sides[o.side]), 8000, MOVERS.has(o.label) && o.side === 'ahead');
+    }
+    Object.keys(closeCount).forEach(k => { if (!seen.has(k)) closeCount[k] = 0; });
+  } catch (e) { console.log('det', e); }
+  detBusy = false;
+}
+function objSummary() {
+  if (!lastDet.length) return '';
+  const top = [...lastDet].sort((a, b) => b.size - a.size).slice(0, 3)
+    .map(o => objWord(o.label) + (o.side === 'ahead' ? '' : ' ' + SWL().sides[o.side]));
+  return SWL().inFront(top.join(', '));
+}
+function detContext() {
+  if (!lastDet.length) return '';
+  return ' ON-PHONE DETECTION (fast, may miss things): ' + lastDet.map(o => `${o.label} ${o.side}${o.close ? ' close' : ''}`).join('; ') + '.';
+}
+
+// ---------- 6) Horn / siren / train listening (MediaPipe YAMNet, on phone) ----------
+let soundCls = null, soundStream = null, soundCtx = null, soundProc = null, soundBuf = [], soundRate = 16000;
+const SOUNDMAP = [
+  [/horn|honk|toot/i, 'horn'], [/siren|emergency vehicle|ambulance|police car|fire engine/i, 'siren'],
+  [/^train|railroad|rail transport/i, 'train'], [/smoke detector|fire alarm|^alarm$|car alarm/i, 'alarm'], [/^bark|^dog$/i, 'dog']
+];
+async function startSounds() {
+  if (store.get('hornOn', '1') !== '1' || soundCls === false) return;
+  try {
+    if (!soundCls) {
+      const mpa = await import('./mp/audio/audio_bundle.js');
+      const fs = await mpa.FilesetResolver.forAudioTasks('./mp/audio/wasm');
+      soundCls = await mpa.AudioClassifier.createFromOptions(fs, { baseOptions: { modelAssetPath: 'models/yamnet.tflite' }, maxResults: 4, scoreThreshold: 0.3 });
+    }
+    if (soundStream || talkMode) return;
+    soundStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true } });
+    soundCtx = new (window.AudioContext || window.webkitAudioContext)();
+    soundRate = soundCtx.sampleRate;
+    const src = soundCtx.createMediaStreamSource(soundStream);
+    soundProc = soundCtx.createScriptProcessor(4096, 1, 1);
+    soundProc.onaudioprocess = (ev) => {
+      const ch = ev.inputBuffer.getChannelData(0); soundBuf.push(new Float32Array(ch));
+      const need = soundRate; let have = soundBuf.reduce((n, b) => n + b.length, 0);
+      if (have < need) return;
+      const all = new Float32Array(have); let o = 0; soundBuf.forEach(b => { all.set(b, o); o += b.length; }); soundBuf = [];
+      classifySound(all);
+    };
+    src.connect(soundProc); soundProc.connect(soundCtx.destination);
+    SENS.sounds = true;
+  } catch (e) { console.log('sounds', e); stopSounds(); if (!soundCls) soundCls = false; }
+}
+function stopSounds() {
+  try { soundProc && soundProc.disconnect(); } catch {}
+  try { soundStream && soundStream.getTracks().forEach(t => t.stop()); } catch {}
+  try { soundCtx && soundCtx.close(); } catch {}
+  soundProc = null; soundStream = null; soundCtx = null; soundBuf = [];
+}
+function classifySound(samples) {
+  if (!soundCls || talkMode) return;
+  try {
+    const res = soundCls.classify(samples, soundRate);
+    const cats = (res[0] && res[0].classifications[0] && res[0].classifications[0].categories) || [];
+    for (const c of cats) {
+      if (c.score < 0.35) continue;
+      const hit = SOUNDMAP.find(([re]) => re.test(c.categoryName));
+      if (!hit) continue;
+      const k = hit[1];
+      if (k === 'dog' && c.score < 0.5) continue;
+      alertOnce('snd_' + k, SWL()[k], k === 'dog' ? 60000 : 12000, k === 'horn' || k === 'siren' || k === 'train');
+      break;
+    }
+  } catch (e) { console.log('classify', e); }
+}
+
+// ---------- Helpers used by sensors ----------
+function scanNow() {          // ask the Live guide for a fresh look right now
+  if (!walkMode || talkMode || pocket) return;
+  if (busy) return;
+  clearTimeout(walkTimer); walkTimer = setTimeout(walkTick, 150);
+}
+async function startAllSensors() {
+  await startNativeSensors();
+  startDetector();
+  startSounds();
+}
+
+// Home mode hooks (filled in by Home mode)
+function homeActive() { return typeof HOME !== 'undefined' && HOME.active; }
 
 // ---------- Conversation (Talk mode) ----------
 function stopListening() {
@@ -1315,6 +1708,7 @@ async function startTalk() {
   }
   liveResume = walkMode || liveResume;
   if (walkMode) { walkMode = false; clearTimeout(walkTimer); }
+  stopSounds();
   talkMode = true; missCount = 0; setTalkUI(); keepAwake(true);
   say(T[lang].talkStart, () => listen());
 }
@@ -1326,6 +1720,7 @@ function endTalk(announce, noResume) {
   if (NATIVE && NP.SpeechRecognition) { try { NP.SpeechRecognition.stop(); } catch {} }
   recog = null;
   const resume = liveResume && !noResume; liveResume = false;
+  setTimeout(startSounds, 1500);
   const after = () => {
     if (nav && nav.pending) { const t = nav.pending; nav.pending = null; navSay(t); }
     if (resume) startWalk(true); else if (!walkMode) keepAwake(!!nav);
@@ -1339,7 +1734,7 @@ const T2 = {
     langName: 'English', watching: '👁 Watching…', ready: 'Ready', modeTalk: 'Talking', modeWalk: 'Live',
     welcome2: 'Drishti ready. Tap to look. Double tap to talk. Hold two fingers for help.',
     welcomeBtn: 'Drishti ready. Buttons mode for TalkBack. Volume up to talk, volume down to look.',
-    help: 'Help. Tap once: look. Tap two times: talk. Tap three times: repeat. Swipe up: read text or money. Swipe down: where am I. Swipe right: full detail. Swipe left: change language. Press and hold: live guide on or off. To go somewhere, tap twice and say where. Tap with two fingers: stop. Volume up: talk. Volume down: look. Hold two fingers to hear this again.',
+    help: 'Help. Tap once: look. Tap two times: talk. Tap three times: repeat. Swipe up: read text or money. Swipe down: where am I. Swipe right: full detail. Swipe left: change language. Press and hold: live guide on or off. To go somewhere, tap twice and say where. Tap with two fingers: stop. Hold three fingers: emergency help. Volume up: talk. Volume down: look. Hold two fingers to hear this again.',
     helpBtn: 'Buttons mode. Buttons are: Look, Talk, Read, Where, Detail, Live, Repeat, Stop, and Language. To go somewhere, press Talk and say where. Volume up: talk. Volume down: look.',
     hints: 'Tap · Look   ·   2 taps · Talk   ·   3 taps · Repeat\n↑ Read   ·   ↓ Where   ·   → Detail   ·   ← Language\nHold · Live   ·   2 fingers · Stop   ·   Hold 2 fingers · Help',
     gearHint: 'Settings are for a helper. Press and hold for 2 seconds.',
@@ -1350,7 +1745,7 @@ const T2 = {
     langName: 'हिंदी', watching: '👁 देख रहा हूँ…', ready: 'तैयार', modeTalk: 'बातचीत', modeWalk: 'लाइव',
     welcome2: 'दृष्टि तैयार है। देखने के लिए एक बार छुएँ। बात करने के लिए दो बार छुएँ। मदद के लिए दो उँगलियाँ दबाकर रखें।',
     welcomeBtn: 'दृष्टि तैयार है। TalkBack के लिए बटन मोड। वॉल्यूम ऊपर से बात करें, वॉल्यूम नीचे से देखें।',
-    help: 'मदद। एक बार छुएँ: देखो। दो बार: बात करो। तीन बार: फिर से सुनो। ऊपर सरकाएँ: लिखा हुआ या पैसे पढ़ो। नीचे सरकाएँ: मैं कहाँ हूँ। दाएँ सरकाएँ: पूरा विवरण। बाएँ सरकाएँ: भाषा बदलो। दबाकर रखें: लाइव गाइड चालू या बंद। कहीं जाना हो तो दो बार छुएँ और जगह बोलें। दो उँगलियों से छुएँ: रुको। वॉल्यूम ऊपर: बात करो। वॉल्यूम नीचे: देखो। यह मदद फिर सुनने के लिए दो उँगलियाँ दबाकर रखें।',
+    help: 'मदद। एक बार छुएँ: देखो। दो बार: बात करो। तीन बार: फिर से सुनो। ऊपर सरकाएँ: लिखा हुआ या पैसे पढ़ो। नीचे सरकाएँ: मैं कहाँ हूँ। दाएँ सरकाएँ: पूरा विवरण। बाएँ सरकाएँ: भाषा बदलो। दबाकर रखें: लाइव गाइड चालू या बंद। कहीं जाना हो तो दो बार छुएँ और जगह बोलें। दो उँगलियों से छुएँ: रुको। तीन उँगलियाँ दबाकर रखें: इमरजेंसी मदद। वॉल्यूम ऊपर: बात करो। वॉल्यूम नीचे: देखो। यह मदद फिर सुनने के लिए दो उँगलियाँ दबाकर रखें।',
     helpBtn: 'बटन मोड। बटन हैं: देखो, बात करो, पढ़ो, मैं कहाँ, पूरा देखो, चलो, फिर से, रुको, और भाषा। वॉल्यूम ऊपर: बात करो। वॉल्यूम नीचे: देखो।',
     hints: 'छुएँ · देखो   ·   2 बार · बात   ·   3 बार · फिर से\n↑ पढ़ो   ·   ↓ मैं कहाँ   ·   → पूरा   ·   ← भाषा\nदबाकर रखें · लाइव   ·   2 उँगली · रुको',
     gearHint: 'सेटिंग मददगार के लिए है। 2 सेकंड दबाकर रखें।',
@@ -1361,7 +1756,7 @@ const T2 = {
     langName: 'தமிழ்', watching: '👁 பார்க்கிறேன்…', ready: 'தயார்', modeTalk: 'பேச்சு', modeWalk: 'நேரலை',
     welcome2: 'திருஷ்டி தயார். பார்க்க ஒரு முறை தொடுங்கள். பேச இரண்டு முறை தொடுங்கள். உதவிக்கு இரண்டு விரலால் அழுத்தி பிடியுங்கள்.',
     welcomeBtn: 'திருஷ்டி தயார். TalkBack க்கு பட்டன் முறை. வால்யூம் மேல்: பேசு. வால்யூம் கீழ்: பார்.',
-    help: 'உதவி. ஒரு முறை தொடுங்கள்: பார். இரண்டு முறை: பேசு. மூன்று முறை: மீண்டும் சொல். மேலே தள்ளுங்கள்: எழுத்து அல்லது பணம் படி. கீழே தள்ளுங்கள்: நான் எங்கே. வலது பக்கம் தள்ளுங்கள்: முழு விவரம். இடது பக்கம் தள்ளுங்கள்: மொழி மாற்று. அழுத்தி பிடியுங்கள்: நேரலை வழிகாட்டி ஆன் அல்லது ஆஃப். எங்காவது போக, இரண்டு முறை தொட்டு இடத்தை சொல்லுங்கள். இரண்டு விரலால் தொடுங்கள்: நிறுத்து. வால்யூம் மேல்: பேசு. வால்யூம் கீழ்: பார். இதை மீண்டும் கேட்க இரண்டு விரலால் அழுத்தி பிடியுங்கள்.',
+    help: 'உதவி. ஒரு முறை தொடுங்கள்: பார். இரண்டு முறை: பேசு. மூன்று முறை: மீண்டும் சொல். மேலே தள்ளுங்கள்: எழுத்து அல்லது பணம் படி. கீழே தள்ளுங்கள்: நான் எங்கே. வலது பக்கம் தள்ளுங்கள்: முழு விவரம். இடது பக்கம் தள்ளுங்கள்: மொழி மாற்று. அழுத்தி பிடியுங்கள்: நேரலை வழிகாட்டி ஆன் அல்லது ஆஃப். எங்காவது போக, இரண்டு முறை தொட்டு இடத்தை சொல்லுங்கள். இரண்டு விரலால் தொடுங்கள்: நிறுத்து. மூன்று விரலால் அழுத்தி பிடியுங்கள்: அவசர உதவி. வால்யூம் மேல்: பேசு. வால்யூம் கீழ்: பார். இதை மீண்டும் கேட்க இரண்டு விரலால் அழுத்தி பிடியுங்கள்.',
     helpBtn: 'பட்டன் முறை. பட்டன்கள்: பார், பேசு, படி, நான் எங்கே, முழு விவரம், நட, மீண்டும், நிறுத்து, மொழி. வால்யூம் மேல்: பேசு. வால்யூம் கீழ்: பார்.',
     hints: 'தொடு · பார்   ·   2 முறை · பேசு   ·   3 முறை · மீண்டும்\n↑ படி   ·   ↓ நான் எங்கே   ·   → முழு   ·   ← மொழி\nஅழுத்தி பிடி · நேரலை   ·   2 விரல் · நிறுத்து',
     gearHint: 'செட்டிங்ஸ் உதவியாளருக்கு. 2 வினாடி அழுத்தி பிடியுங்கள்.',
@@ -1444,6 +1839,7 @@ function refreshLabels() {
   set('kWalk', walkMode ? '⏹' : '🛰', walkMode ? t.walkOn : u.kWalk);
   set('kRepeat', '🔁', u.kRepeat);
   set('kStop', '✋', u.kStop);
+  set('kSos', '🆘', 'SOS');
   set('kLang', '🌐', u.langName); $('kLang').setAttribute('aria-label', u.kLang + ': ' + u.langName);
   $('kTalk').classList.toggle('live', talkMode);
   $('kWalk').classList.toggle('live', walkMode);
@@ -1521,6 +1917,11 @@ function openSettings() {
   $('keyStatus').textContent = '';
   $('liveAuto').checked = store.get('liveAuto', '1') === '1';
   $('liveTalk').value = store.get('liveTalk', 'normal');
+  $('sosNumber').value = store.get('sosNumber', '');
+  $('userName').value = store.get('userName', '');
+  $('hornOn').checked = store.get('hornOn', '1') === '1';
+  $('objOn').checked = store.get('objOn', '1') === '1';
+  $('sensorList').textContent = sensorReport();
   $('settings').showModal();
 }
 function applyVolKeys() {
@@ -1540,6 +1941,15 @@ $('setSave').onclick = async () => {
   store.set('mapsKey', newKey);
   store.set('liveAuto', $('liveAuto').checked ? '1' : '0');
   store.set('liveTalk', $('liveTalk').value);
+  const sosNum = $('sosNumber').value.replace(/[^0-9+]/g, '');
+  if (sosNum && sosNum !== store.get('sosNumber', '') && NATIVE && NP.DrishtiSensors) { try { await NP.DrishtiSensors.requestSosPermissions(); } catch {} }
+  store.set('sosNumber', sosNum);
+  store.set('userName', $('userName').value.trim());
+  const hornWas = store.get('hornOn', '1'), objWas = store.get('objOn', '1');
+  store.set('hornOn', $('hornOn').checked ? '1' : '0');
+  store.set('objOn', $('objOn').checked ? '1' : '0');
+  if (store.get('hornOn') !== hornWas) { if (store.get('hornOn') === '1') startSounds(); else stopSounds(); }
+  if (store.get('objOn') === '1' && objWas !== '1' && !detector) startDetector();
   let keyMsg = '';
   if (newKey && keyChanged) {
     $('setSave').textContent = 'Checking key…';
@@ -1594,12 +2004,14 @@ const ACTIONS = {
   lang:   nextLang,
   walk:   () => walkMode ? endWalk(true) : startWalk(),
   stop:   stopAll,
-  help:   speakHelp
+  help:   speakHelp,
+  sos:    askSOS
 };
-const GESTURES = { tap1: 'look', tap2: 'talk', tap3: 'repeat', swipeUp: 'read', swipeDown: 'where', swipeRight: 'detail', swipeLeft: 'lang', hold: 'walk', twoTap: 'stop', twoHold: 'help' };
+const GESTURES = { tap1: 'look', tap2: 'talk', tap3: 'repeat', swipeUp: 'read', swipeDown: 'where', swipeRight: 'detail', swipeLeft: 'lang', hold: 'walk', twoTap: 'stop', twoHold: 'help', threeHold: 'sos' };
 function gesture(name) {
   const a = GESTURES[name]; if (!a) return;
   if ($('settings').open) return;
+  if (cancelEmergency()) return;
   unlockAudio();
   ACTIONS[a]();
 }
@@ -1615,10 +2027,10 @@ function gesture(name) {
     if (!g) g = { x: t[0].clientX, y: t[0].clientY, lx: t[0].clientX, ly: t[0].clientY, fingers: 0, moved: false, fired: false };
     g.fingers = Math.max(g.fingers, t.length);
     clearTimeout(holdTimer);
-    const two = g.fingers >= 2;
+    const two = g.fingers >= 2, three = g.fingers >= 3;
     holdTimer = setTimeout(() => {
-      if (g && !g.moved) { g.fired = true; buzz(60); gesture(two ? 'twoHold' : 'hold'); }
-    }, two ? 900 : 700);
+      if (g && !g.moved) { g.fired = true; buzz(60); gesture(three ? 'threeHold' : two ? 'twoHold' : 'hold'); }
+    }, three ? 1200 : two ? 900 : 700);
   }, { passive: false });
   p.addEventListener('touchmove', (e) => {
     e.preventDefault(); if (!g) return;
@@ -1655,12 +2067,13 @@ function gesture(name) {
 })();
 
 // ---------- Big buttons (TalkBack mode) ----------
-const BTN = { kLook: 'look', kTalk: 'talk', kRead: 'read', kWhere: 'where', kDetail: 'detail', kWalk: 'walk', kRepeat: 'repeat', kStop: 'stop', kLang: 'lang' };
-Object.entries(BTN).forEach(([id, a]) => $(id).addEventListener('click', () => { unlockAudio(); ACTIONS[a](); }));
+const BTN = { kSos: 'sos', kLook: 'look', kTalk: 'talk', kRead: 'read', kWhere: 'where', kDetail: 'detail', kWalk: 'walk', kRepeat: 'repeat', kStop: 'stop', kLang: 'lang' };
+Object.entries(BTN).forEach(([id, a]) => $(id).addEventListener('click', () => { unlockAudio(); if (a !== 'sos' && cancelEmergency()) return; ACTIONS[a](); }));
 
 // ---------- Phone volume buttons ----------
 window.addEventListener('drishtiKey', (e) => {
   if ($('settings').open) return;
+  if (cancelEmergency()) return;
   unlockAudio();
   if (e.key === 'up') ACTIONS.talk();
   else if (e.key === 'down') ACTIONS.look();
@@ -1690,6 +2103,7 @@ document.addEventListener('keydown', (e) => {
   updateMapsPill();
   const ok = await startCamera();   // camera permission first…
   startLocation();                  // …then location (never two permission boxes at once)
+  setTimeout(startAllSensors, 1500); // …then sensors, on-phone AI and microphone
   if (!store.get('key', '')) { statusEl.textContent = T[lang].noKey; say(T[lang].noKey); openSettings(); return; }
   if (ok) {
     const w = buttonMode ? T2[lang].welcomeBtn : T2[lang].welcome2;

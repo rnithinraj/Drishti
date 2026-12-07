@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(VolumeKeysPlugin.class);
+        registerPlugin(DrishtiSensorsPlugin.class);
         super.onCreate(savedInstanceState);
     }
 
