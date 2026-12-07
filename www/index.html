@@ -178,7 +178,14 @@
   </select>
 
   <div class="row"><input type="checkbox" id="liveAuto"><label for="liveAuto" style="margin:0">Start Live Guide when the app opens</label></div>
-  <small>The guide watches and speaks only what matters. Uses one AI call every few seconds.</small>
+  <small>The guide watches all the time. Uses one AI call every few seconds.</small>
+
+  <label for="liveTalk">How much should Live Guide talk?</label>
+  <select id="liveTalk">
+    <option value="quiet">Quiet – only changes and dangers</option>
+    <option value="normal">Normal – also a short update every 30 seconds</option>
+    <option value="chatty">Chatty – short update every 12 seconds</option>
+  </select>
 
   <label for="mapsKey">Google Maps key (optional, recommended)</label>
   <input id="mapsKey" type="password" autocomplete="off" placeholder="For best directions, bus and train">
@@ -201,7 +208,7 @@
 
 <script>
 /* ============================================================
-   Drishti – AI Eyes  (v2.4)
+   Drishti – AI Eyes  (v2.5)
    Camera → Gemini Vision → spoken answer in EN / HI / TA
    + hands-free conversation mode with memory
    ============================================================ */
@@ -330,6 +337,7 @@ const TASKS = {
   read:  'Read out the text you see (sign, label, letter, medicine, bill, screen). If it is long, give the main points only. If instead you see Indian money (notes or coins), tell each value and the total. If no text or money, say so and how to move the phone.',
   detail: 'Describe this scene in FULL DETAIL in this order: 1) indoor or outdoor and what kind of place; 2) day or night, light, weather (sunny, cloudy, rain) and season (use CONTEXT time too); 3) main colours; 4) people: how many, how far, what they are doing, dress colours (do not guess who they are); 5) vehicles and animals; 6) road or path: straight or turning left or right, junction, footpath, zebra crossing, traffic signal and its colour, sign boards; 7) which direction the camera faces (from CONTEXT); 8) any danger. Up to 9 short sentences.',
   where: 'Where am I? Using CONTEXT and the photo, tell: the area and road name, which way I am facing, if I am standing or moving, and the 2 or 3 closest useful places (bus stop, shop, temple, hospital, ATM) with distance and direction. If location is not available, say so and describe the place from the photo.',
+  liveFirst: 'LIVE GUIDE just started. In 1 or 2 short sentences, tell the person where they seem to be and what is right in front of them now, danger first.',
   walk: (prev) => `WALK MODE (live view while walking). What you said recently: "${prev}". Tell ONLY what is new or important now: danger, steps, hole, vehicle coming, road turning left or right, junction, traffic signal colour, a useful place very close. 1 or 2 very short sentences. Do not repeat what you said recently. If nothing important changed, return "reply" as an empty string.`,
   money: 'Check Indian money in the photo. Tell each note or coin value and the total. If not sure, say not sure. If no money, say so.'
 };
@@ -564,7 +572,7 @@ async function askAI(question, onDone, opts = {}) {
   });
 
   try {
-    const data = await callGeminiWithBackup(key, body);
+    const data = await callGeminiWithBackup(key, body, opts.walk ? 1 : 2);
     const raw = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(' ').trim();
     if (!raw) throw new Error('empty');
 
@@ -583,10 +591,11 @@ async function askAI(question, onDone, opts = {}) {
       lines.push((items.length > 1 ? '➡️ ' : '') + r);
     }
     if (!items.length) {
-      if (opts.walk) { busy = false; setOrb(baseState()); onDone && onDone(); return; } // nothing new
+      if (opts.walk) { busy = false; liveErr = 0; setOrb(baseState()); statusEl.textContent = T2[lang].watching; onDone && onDone(); return; } // nothing new
       throw new Error('empty');
     }
     if (opts.walk) {
+      liveErr = 0; lastLiveSpoke = Date.now();
       walkPrev.push(items.map(i => i.text).join(' '));
       lastAnswer = lines.join('\n'); lastQueue = items;
       busy = false; EAR.ready();
@@ -621,7 +630,12 @@ async function askAI(question, onDone, opts = {}) {
     EAR.error(); setOrb('error');
     busy = false;
     const kind = e.kind || 'other';
-    if (opts.walk && kind === 'busy') { statusEl.textContent = T[lang].retrying; setTimeout(() => onDone && onDone(), 4000); return; }
+    if (opts.walk && kind === 'busy') {
+      liveErr++;
+      statusEl.textContent = T[lang].retrying;
+      if (liveErr === 2) { sayQueue([{ text: T[lang].busyErr, code: T[lang].code }], T[lang].busyErr + '\n(' + (e.message || e) + ')'); }
+      setTimeout(() => onDone && onDone(), liveErr >= 2 ? 10000 : 3000); return;
+    }
     if (opts.walk) endWalk(false);
     const msg = kind === 'offline' ? T[lang].netErr : kind === 'key' ? T[lang].keyErr : T[lang].busyErr;
     sayQueue([{ text: msg, code: T[lang].code }], msg + '\n(' + (e.message || e) + ')', onDone);
@@ -635,12 +649,13 @@ let goodModel = null; // last model that worked this session
 function aiError(kind, message) { const e = new Error(message); e.kind = kind; return e; }
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
-async function callGeminiWithBackup(key, body) {
+async function callGeminiWithBackup(key, body, rounds) {
+  rounds = rounds || 2;
   const mine = (store.get('model', 'gemini-flash-latest') || '').trim() || 'gemini-flash-latest';
   const order = [...new Set([goodModel, mine, ...BACKUP_MODELS].filter(Boolean))];
   let lastErr = null, toldBusy = false;
 
-  for (let round = 0; round < 2; round++) {
+  for (let round = 0; round < rounds; round++) {
     for (const model of order) {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
       const ctrl = new AbortController();
@@ -811,6 +826,7 @@ async function openMaps(dest) {
 // ---------- Walk mode (live, like video) ----------
 let walkMode = false, walkPrev = [];
 function startWalk(silent) {
+  lastLiveSpoke = Date.now(); liveErr = 0;
   if (!store.get('key', '')) { if (!silent) { say(T[lang].noKey); openSettings(); } return; }
   if (talkMode) endTalk(false);
   if (walkMode) return;
@@ -821,15 +837,28 @@ function endWalk(announce) {
   walkMode = false; clearTimeout(walkTimer); setWalkUI(); if (!talkMode) keepAwake(!!nav);
   if (announce) say(T[lang].walkEnd);
 }
-let walkTimer = null;
+let walkTimer = null, lastLiveSpoke = 0, liveErr = 0;
+function softTick() { try { unlockAudio(); if (!actx) return; const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = 1800; o.connect(g); g.connect(actx.destination); g.gain.setValueAtTime(0.03, actx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + 0.05); o.start(); o.stop(actx.currentTime + 0.06); } catch {} }
 function walkTick() {
   clearTimeout(walkTimer);
   if (!walkMode || talkMode) return;
   if (busy || speakingNow || ($('settings') && $('settings').open)) { walkTimer = setTimeout(walkTick, 800); return; }
   const inVehicle = loc && (loc.speed || 0) > 5;          // faster than ~18 km/h
+  const still = !loc || (loc.speed || 0) < 0.4;
   const prev = walkPrev.slice(-3).join(' | ') || 'nothing yet';
-  const task = TASKS.walk(prev) + (inVehicle ? ' The person is inside a vehicle now: only mention something very important (arriving, stop, danger).' : '');
-  askAI(task, () => { if (walkMode) walkTimer = setTimeout(walkTick, inVehicle ? 20000 : 3000); }, { walk: true });
+  const level = store.get('liveTalk', 'normal');
+  const gap = { quiet: 0, normal: 30000, chatty: 12000 }[level] || 30000;
+  let task;
+  if (!walkPrev.length) task = TASKS.liveFirst;
+  else {
+    task = TASKS.walk(prev);
+    if (gap && Date.now() - lastLiveSpoke > gap) task += ' It has been quiet for a while: give ONE very short friendly update of what is in front now, even if nothing changed (do not return empty this time).';
+  }
+  if (inVehicle) task += ' The person is inside a vehicle now: only mention something very important (arriving, stop, danger).';
+  softTick();
+  statusEl.textContent = T2[lang].watching;
+  const next = inVehicle ? 20000 : still ? 5000 : 3000;
+  askAI(task, () => { if (walkMode) walkTimer = setTimeout(walkTick, next); }, { walk: true });
 }
 
 
@@ -1307,7 +1336,7 @@ function endTalk(announce, noResume) {
 // ---------- Extra words for v2 (gestures, help, modes) ----------
 const T2 = {
   en: {
-    langName: 'English', ready: 'Ready', modeTalk: 'Talking', modeWalk: 'Live',
+    langName: 'English', watching: '👁 Watching…', ready: 'Ready', modeTalk: 'Talking', modeWalk: 'Live',
     welcome2: 'Drishti ready. Tap to look. Double tap to talk. Hold two fingers for help.',
     welcomeBtn: 'Drishti ready. Buttons mode for TalkBack. Volume up to talk, volume down to look.',
     help: 'Help. Tap once: look. Tap two times: talk. Tap three times: repeat. Swipe up: read text or money. Swipe down: where am I. Swipe right: full detail. Swipe left: change language. Press and hold: live guide on or off. To go somewhere, tap twice and say where. Tap with two fingers: stop. Volume up: talk. Volume down: look. Hold two fingers to hear this again.',
@@ -1318,7 +1347,7 @@ const T2 = {
     kRepeat: 'Repeat', kStop: 'Stop', kLang: 'Language'
   },
   hi: {
-    langName: 'हिंदी', ready: 'तैयार', modeTalk: 'बातचीत', modeWalk: 'लाइव',
+    langName: 'हिंदी', watching: '👁 देख रहा हूँ…', ready: 'तैयार', modeTalk: 'बातचीत', modeWalk: 'लाइव',
     welcome2: 'दृष्टि तैयार है। देखने के लिए एक बार छुएँ। बात करने के लिए दो बार छुएँ। मदद के लिए दो उँगलियाँ दबाकर रखें।',
     welcomeBtn: 'दृष्टि तैयार है। TalkBack के लिए बटन मोड। वॉल्यूम ऊपर से बात करें, वॉल्यूम नीचे से देखें।',
     help: 'मदद। एक बार छुएँ: देखो। दो बार: बात करो। तीन बार: फिर से सुनो। ऊपर सरकाएँ: लिखा हुआ या पैसे पढ़ो। नीचे सरकाएँ: मैं कहाँ हूँ। दाएँ सरकाएँ: पूरा विवरण। बाएँ सरकाएँ: भाषा बदलो। दबाकर रखें: लाइव गाइड चालू या बंद। कहीं जाना हो तो दो बार छुएँ और जगह बोलें। दो उँगलियों से छुएँ: रुको। वॉल्यूम ऊपर: बात करो। वॉल्यूम नीचे: देखो। यह मदद फिर सुनने के लिए दो उँगलियाँ दबाकर रखें।',
@@ -1329,7 +1358,7 @@ const T2 = {
     kRepeat: 'फिर से', kStop: 'रुको', kLang: 'भाषा'
   },
   ta: {
-    langName: 'தமிழ்', ready: 'தயார்', modeTalk: 'பேச்சு', modeWalk: 'நேரலை',
+    langName: 'தமிழ்', watching: '👁 பார்க்கிறேன்…', ready: 'தயார்', modeTalk: 'பேச்சு', modeWalk: 'நேரலை',
     welcome2: 'திருஷ்டி தயார். பார்க்க ஒரு முறை தொடுங்கள். பேச இரண்டு முறை தொடுங்கள். உதவிக்கு இரண்டு விரலால் அழுத்தி பிடியுங்கள்.',
     welcomeBtn: 'திருஷ்டி தயார். TalkBack க்கு பட்டன் முறை. வால்யூம் மேல்: பேசு. வால்யூம் கீழ்: பார்.',
     help: 'உதவி. ஒரு முறை தொடுங்கள்: பார். இரண்டு முறை: பேசு. மூன்று முறை: மீண்டும் சொல். மேலே தள்ளுங்கள்: எழுத்து அல்லது பணம் படி. கீழே தள்ளுங்கள்: நான் எங்கே. வலது பக்கம் தள்ளுங்கள்: முழு விவரம். இடது பக்கம் தள்ளுங்கள்: மொழி மாற்று. அழுத்தி பிடியுங்கள்: நேரலை வழிகாட்டி ஆன் அல்லது ஆஃப். எங்காவது போக, இரண்டு முறை தொட்டு இடத்தை சொல்லுங்கள். இரண்டு விரலால் தொடுங்கள்: நிறுத்து. வால்யூம் மேல்: பேசு. வால்யூம் கீழ்: பார். இதை மீண்டும் கேட்க இரண்டு விரலால் அழுத்தி பிடியுங்கள்.',
@@ -1491,6 +1520,7 @@ function openSettings() {
   $('mapsKey').value = store.get('mapsKey', '');
   $('keyStatus').textContent = '';
   $('liveAuto').checked = store.get('liveAuto', '1') === '1';
+  $('liveTalk').value = store.get('liveTalk', 'normal');
   $('settings').showModal();
 }
 function applyVolKeys() {
@@ -1509,6 +1539,7 @@ $('setSave').onclick = async () => {
   const newKey = $('mapsKey').value.trim(), keyChanged = newKey !== store.get('mapsKey', '');
   store.set('mapsKey', newKey);
   store.set('liveAuto', $('liveAuto').checked ? '1' : '0');
+  store.set('liveTalk', $('liveTalk').value);
   let keyMsg = '';
   if (newKey && keyChanged) {
     $('setSave').textContent = 'Checking key…';

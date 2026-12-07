@@ -38,7 +38,7 @@ jobs:
           ./gradlew assembleDebug --no-daemon || (echo 'Retrying after 60 s…' && sleep 60 && ./gradlew assembleDebug --no-daemon)
 
       - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Drishti-v2.4.${{ github.run_number }}.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Drishti-v2.5.${{ github.run_number }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
