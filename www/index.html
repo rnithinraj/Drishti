@@ -178,6 +178,7 @@
   <label for="mapsKey">Google Maps key (optional, recommended)</label>
   <input id="mapsKey" type="password" autocomplete="off" placeholder="For best directions, bus and train">
   <small>Turn on "Places API (New)" and "Routes API" in Google Cloud. Without a key, free OpenStreetMap walking directions are used.</small>
+  <small id="keyStatus" style="font-weight:700;color:#fff"></small>
 
   <div class="row"><input type="checkbox" id="volKeys"><label for="volKeys" style="margin:0">Volume buttons control the app (Up = Talk, Down = Look)</label></div>
   <small>When on, phone volume is changed from the phone's settings, not the buttons.</small>
@@ -194,7 +195,7 @@
 
 <script>
 /* ============================================================
-   Drishti – AI Eyes  (v2.2)
+   Drishti – AI Eyes  (v2.3)
    Camera → Gemini Vision → spoken answer in EN / HI / TA
    + hands-free conversation mode with memory
    ============================================================ */
@@ -961,8 +962,16 @@ async function findPlace(q) {
 
 // ---------- Get a route ----------
 async function getRoute(dest, mode) {
-  const o = { lat: loc.lat, lng: loc.lng };
   if (gkey()) {
+    try { const r = await getRouteGoogle(dest, mode); if (r && r.steps.length) return r; }
+    catch (e) { console.log('google route failed, using OpenStreetMap', e); lastMapsError = e.message || String(e); }
+  }
+  return getRouteFree(dest, mode);
+}
+let lastMapsError = '';
+async function getRouteGoogle(dest, mode) {
+  const o = { lat: loc.lat, lng: loc.lng };
+  {
     const body = {
       origin: { location: { latLng: { latitude: o.lat, longitude: o.lng } } },
       destination: { location: { latLng: { latitude: dest.lat, longitude: dest.lng } } },
@@ -991,6 +1000,9 @@ async function getRoute(dest, mode) {
     }));
     return { source: 'google', steps, total: r.distanceMeters || 0 };
   }
+}
+async function getRouteFree(dest, mode) {
+  const o = { lat: loc.lat, lng: loc.lng };
   if (mode !== 'walk') return { source: 'ride', steps: [], total: distM(o, dest) };
   const d = await httpJSON(`https://routing.openstreetmap.de/routed-foot/route/v1/driving/${o.lng},${o.lat};${dest.lng},${dest.lat}?overview=false&steps=true&geometries=geojson`, { headers: { 'User-Agent': UA } });
   const r = d && d.routes && d.routes[0]; if (!r) return null;
@@ -1422,6 +1434,27 @@ function nextLang() {
   store.set('lang', lang); applyLang(true);
 }
 
+// ---------- Maps key check ----------
+async function testMapsKey(k) {
+  try {
+    const d = await httpJSON('https://places.googleapis.com/v1/places:searchText', { method: 'POST',
+      body: { textQuery: 'Chennai Central railway station', regionCode: 'IN' },
+      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': k, 'X-Goog-FieldMask': 'places.displayName' } });
+    if (!(d && d.places && d.places.length)) return 'Places API: no result';
+  } catch (e) { return 'Places API (New): ' + (e.message || e); }
+  try {
+    await httpJSON('https://routes.googleapis.com/directions/v2:computeRoutes', { method: 'POST',
+      body: { origin: { location: { latLng: { latitude: 13.0827, longitude: 80.2757 } } }, destination: { location: { latLng: { latitude: 13.0878, longitude: 80.2785 } } }, travelMode: 'WALK' },
+      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': k, 'X-Goog-FieldMask': 'routes.distanceMeters' } });
+  } catch (e) { return 'Routes API: ' + (e.message || e); }
+  return '';
+}
+const KEYMSG = {
+  en: { ok: 'Google Maps key is working.', bad: 'Google Maps key is not working. Free maps will be used. Ask your helper to check the key.' },
+  hi: { ok: 'Google Maps की काम कर रही है।', bad: 'Google Maps की काम नहीं कर रही। मुफ़्त मैप इस्तेमाल होगा। मददगार से की जाँच करवाएँ।' },
+  ta: { ok: 'Google Maps key வேலை செய்கிறது.', bad: 'Google Maps key வேலை செய்யவில்லை. இலவச மேப் பயன்படுத்தப்படும். உதவியாளரிடம் key சரிபார்க்க சொல்லுங்கள்.' }
+};
+
 // ---------- Settings (for a helper) ----------
 function openSettings() {
   $('apiKey').value = store.get('key', '');
@@ -1431,6 +1464,7 @@ function openSettings() {
   $('volKeys').checked = store.get('volKeys', '1') === '1';
   $('langSel').value = lang;
   $('mapsKey').value = store.get('mapsKey', '');
+  $('keyStatus').textContent = '';
   $('liveAuto').checked = store.get('liveAuto', '1') === '1';
   $('settings').showModal();
 }
@@ -1446,8 +1480,17 @@ $('setSave').onclick = async () => {
   store.set('uiMode', $('uiMode').value);
   store.set('volKeys', $('volKeys').checked ? '1' : '0');
   lang = $('langSel').value; store.set('lang', lang);
-  store.set('mapsKey', $('mapsKey').value.trim());
+  const newKey = $('mapsKey').value.trim(), keyChanged = newKey !== store.get('mapsKey', '');
+  store.set('mapsKey', newKey);
   store.set('liveAuto', $('liveAuto').checked ? '1' : '0');
+  if (newKey && keyChanged) {
+    $('setSave').textContent = 'Checking key…';
+    const err = await testMapsKey(newKey);
+    $('setSave').textContent = 'Save';
+    if (err) { $('keyStatus').textContent = '❌ ' + err; say(KEYMSG[lang].bad); return; }   // keep dialog open so helper can fix
+    $('keyStatus').textContent = '✅ Working';
+    say(KEYMSG[lang].ok);
+  }
   $('settings').close();
   applyVolKeys(); await decideMode(); applyLang(false);
   const auto = () => { if (store.get('liveAuto', '1') === '1') startWalk(true); };
