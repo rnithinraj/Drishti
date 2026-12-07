@@ -32,18 +32,23 @@
   .busy.on { display:flex; }
 
   /* Answer text (for low-vision / helper) */
-  .status { margin:8px; padding:12px; min-height:72px; max-height:22vh; overflow:auto;
+  .status { margin:8px; padding:12px; min-height:56px; max-height:18vh; overflow:auto;
     border-radius:12px; background:#111; font-size:22px; line-height:1.35; }
 
   /* Action buttons */
-  .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:0 8px 8px; }
-  .act { min-height:76px; border-radius:16px; border:none; font-size:22px; font-weight:800;
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:7px; padding:0 8px 8px; }
+  .act { min-height:60px; border-radius:16px; border:none; font-size:20px; font-weight:800;
     display:flex; align-items:center; justify-content:center; gap:10px; color:#000; }
-  .act span { font-size:30px; }
+  .act span { font-size:26px; }
   .a1 { background:var(--yellow); }
   .a2 { background:#4FC3F7; }
   .a3 { background:#81C784; }
   .a4 { background:#FF8A65; }
+  .a5 { background:#FFF59D; }
+  .a6 { background:#CE93D8; }
+  .a7 { background:#80CBC4; }
+  .wide { grid-column: span 2; }
+  .a7.live { background:#E53935; color:#fff; animation:pulse 1.4s infinite; }
   .row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:0 8px 10px; }
   .sm { min-height:56px; border-radius:14px; border:3px solid #555; background:#1a1a1a; color:#fff;
     font-size:20px; font-weight:700; }
@@ -87,9 +92,12 @@
 
 <div class="grid">
   <button class="act a1" id="bDescribe"><span>👁️</span><b>Look</b></button>
+  <button class="act a5" id="bDetail"><span>🔎</span><b>Detail</b></button>
   <button class="act a2" id="bRead"><span>📖</span><b>Read</b></button>
   <button class="act a3" id="bMoney"><span>💵</span><b>Money</b></button>
-  <button class="act a4" id="bAsk" aria-pressed="false"><span>💬</span><b>Talk</b></button>
+  <button class="act a6" id="bWhere"><span>📍</span><b>Where</b></button>
+  <button class="act a7" id="bWalk" aria-pressed="false"><span>🚶</span><b>Walk</b></button>
+  <button class="act a4 wide" id="bAsk" aria-pressed="false"><span>💬</span><b>Talk</b></button>
 </div>
 <div class="row2">
   <button class="sm" id="bRepeat">🔁 Repeat</button>
@@ -123,7 +131,7 @@
 
 <script>
 /* ============================================================
-   Drishti – AI Eyes  (prototype v1.2)
+   Drishti – AI Eyes  (v1.4)
    Camera → Gemini Vision → spoken answer in EN / HI / TA
    + hands-free conversation mode with memory
    ============================================================ */
@@ -148,6 +156,11 @@ const T = {
     nothing: 'Nothing said yet.',
     noVoice: 'Note: this phone has no voice for this language. Install it in Google Text-to-Speech settings.',
     settings: 'Settings', meaning: 'Meaning',
+    detail: 'Detail', where: 'Where', walk: 'Walk', walkOn: 'Stop walk',
+    walkStart: 'Walk mode on. I will tell you what changes as you move. Hold the phone in front of you.',
+    walkEnd: 'Walk mode off.',
+    noGps: 'Location is not ready. Please turn on GPS.',
+    openingMaps: 'Opening Google Maps for walking directions.',
     busyErr: 'The AI is busy right now. Please try again in a minute.',
     keyErr: 'The Gemini key is wrong or expired. Please check it in settings.',
     retrying: 'AI is busy, trying again…',
@@ -171,6 +184,11 @@ const T = {
     nothing: 'अभी कुछ नहीं बोला।',
     noVoice: 'इस फ़ोन में हिंदी आवाज़ नहीं है। Google Text-to-Speech सेटिंग में डालें।',
     settings: 'सेटिंग', meaning: 'मतलब',
+    detail: 'पूरा देखो', where: 'मैं कहाँ', walk: 'चलो', walkOn: 'चलना बंद',
+    walkStart: 'चलने का मोड चालू। आप चलेंगे तो जो बदलेगा मैं बताऊँगा। फ़ोन सामने पकड़िए।',
+    walkEnd: 'चलने का मोड बंद।',
+    noGps: 'लोकेशन तैयार नहीं है। GPS चालू करें।',
+    openingMaps: 'रास्ते के लिए Google Maps खोल रहा हूँ।',
     busyErr: 'AI अभी व्यस्त है। एक मिनट बाद फिर से कोशिश करें।',
     keyErr: 'Gemini की गलत है या खत्म हो गई है। सेटिंग में देखें।',
     retrying: 'AI व्यस्त है, फिर से कोशिश कर रहा हूँ…',
@@ -194,6 +212,11 @@ const T = {
     nothing: 'இன்னும் எதுவும் சொல்லவில்லை.',
     noVoice: 'இந்த போனில் தமிழ் குரல் இல்லை. Google Text-to-Speech செட்டிங்ஸில் சேர்க்கவும்.',
     settings: 'செட்டிங்ஸ்', meaning: 'அர்த்தம்',
+    detail: 'முழு விவரம்', where: 'நான் எங்கே', walk: 'நட', walkOn: 'நடை நிறுத்து',
+    walkStart: 'நடை முறை ஆரம்பம். நீங்கள் நடக்கும்போது மாறுவதை சொல்கிறேன். போனை முன்னால் பிடியுங்கள்.',
+    walkEnd: 'நடை முறை முடிந்தது.',
+    noGps: 'இடம் இன்னும் தயார் இல்லை. GPS ஆன் செய்யுங்கள்.',
+    openingMaps: 'வழிக்கு Google Maps திறக்கிறேன்.',
     busyErr: 'AI இப்போது பிஸியாக உள்ளது. ஒரு நிமிடம் கழித்து மீண்டும் முயற்சி செய்யுங்கள்.',
     keyErr: 'Gemini key தவறு அல்லது காலாவதி. செட்டிங்ஸில் பாருங்கள்.',
     retrying: 'AI பிஸி, மீண்டும் முயற்சிக்கிறேன்…',
@@ -206,13 +229,19 @@ const STYLE = (langName) => `
 You are "Drishti", a kind friend who is the eyes for a blind person. You are having a spoken conversation.
 Reply ONLY in ${langName}. Each user turn comes with a fresh camera photo of what is in front of them now.
 Use very simple, everyday spoken words, like talking to a friend. No difficult words. No lists, no symbols, no markdown.
-Keep it short: 1 to 4 short sentences. Answer exactly what was asked. Remember the earlier conversation and use it.
+Keep it short: 1 to 4 short sentences (unless the task asks for full detail). Answer exactly what was asked. Remember the earlier conversation and use it.
 If the question is general (not about the photo), just answer it simply.
 If you see any danger (steps, hole, vehicle, wet floor, open door, fire, sharp thing, person very close), say it FIRST,
 with direction (left / right / in front) and distance in steps.
 ${langName === 'Tamil' ? 'Use simple spoken Tamil (not formal literary Tamil).' : langName === 'Hindi' ? 'Use simple spoken Hindi (Hindustani), not hard Sanskrit words.' : 'Use simple Indian English.'}
 If the photo is dark or blurry and you need it, say so and tell them how to move the phone.
 Never say you are sure when you are not. For medicine, money and safety, say "please confirm with someone" when not clear.
+
+CONTEXT: each turn may include a CONTEXT line with time, GPS address, which way the camera faces, movement and nearby places from the map.
+Use it for: where am I, which direction, day or night, what is nearby, how to go somewhere. Give places with distance and direction (ahead, left, right, behind).
+Do not read GPS numbers unless asked. Say "about" for distances; map and GPS can be a little wrong.
+TRAFFIC SIGNALS: say the light colour you see, but ALWAYS add that they must confirm with a person or the signal sound before crossing.
+NAVIGATION: if the person asks to go to, reach, or be guided to a place, set "action" to "navigate" and "place" to the destination (add area/city from CONTEXT if useful), and in "reply" say you are opening Google Maps. Otherwise "action" is "".
 
 WRITTEN TEXT RULE:
 If your answer includes written words (sign, board, label, letter, bill, screen) that are in a language OTHER than ${langName},
@@ -222,11 +251,14 @@ If the written words are already in ${langName}, or there are no written words, 
 Keep "original" short (max about 40 words in total; if longer, take the most important part).
 
 OUTPUT FORMAT: return ONLY this JSON, nothing else:
-{"original":[{"lang":"<2-letter code like ta, hi, en, te, kn, ml, mr, gu, bn, pa, ur, ar, zh>","text":"<exact words>"}],"reply":"<answer in ${langName}>"}`;
+{"original":[{"lang":"<2-letter code like ta, hi, en, te, kn, ml, mr, gu, bn, pa, ur, ar, zh>","text":"<exact words>"}],"reply":"<answer in ${langName}>","action":"","place":""}`;
 
 const TASKS = {
   look:  'What is in front of me now? Most important thing first.',
   read:  'Read out the text you see (sign, label, letter, medicine, bill, screen). If it is long, give the main points only. If no text, say so and how to move the phone.',
+  detail: 'Describe this scene in FULL DETAIL in this order: 1) indoor or outdoor and what kind of place; 2) day or night, light, weather (sunny, cloudy, rain) and season (use CONTEXT time too); 3) main colours; 4) people: how many, how far, what they are doing, dress colours (do not guess who they are); 5) vehicles and animals; 6) road or path: straight or turning left or right, junction, footpath, zebra crossing, traffic signal and its colour, sign boards; 7) which direction the camera faces (from CONTEXT); 8) any danger. Up to 9 short sentences.',
+  where: 'Where am I? Using CONTEXT and the photo, tell: the area and road name, which way I am facing, if I am standing or moving, and the 2 or 3 closest useful places (bus stop, shop, temple, hospital, ATM) with distance and direction. If location is not available, say so and describe the place from the photo.',
+  walk: (prev) => `WALK MODE (live view while walking). What you said recently: "${prev}". Tell ONLY what is new or important now: danger, steps, hole, vehicle coming, road turning left or right, junction, traffic signal colour, a useful place very close. 1 or 2 very short sentences. Do not repeat what you said recently. If nothing important changed, return "reply" as an empty string.`,
   money: 'Check Indian money in the photo. Tell each note or coin value and the total. If not sure, say not sure. If no money, say so.'
 };
 
@@ -395,14 +427,16 @@ function parseAI(raw) {
     const j = JSON.parse(s);
     return {
       original: Array.isArray(j.original) ? j.original.filter(o => o && o.text && String(o.text).trim()) : [],
-      reply: String(j.reply || '').trim()
+      reply: String(j.reply || '').trim(),
+      action: String(j.action || '').trim().toLowerCase(),
+      place: String(j.place || '').trim()
     };
   } catch { return { original: [], reply: raw.replace(/[*#_`>{}"]/g, '').trim() }; }
 }
 
 // ---------- Gemini call ----------
 // question: what the user asked (or a button task). onDone: called after the answer is spoken.
-async function askAI(question, onDone) {
+async function askAI(question, onDone, opts = {}) {
   const key = store.get('key', '');
   if (!key) { say(T[lang].noKey); openSettings(); return; }
   if (busy) return;
@@ -413,13 +447,18 @@ async function askAI(question, onDone) {
   // Forget old chat after long silence
   if (Date.now() - lastTurnAt > MEMORY_MS) history = [];
 
-  busy = true; buzz(60);
-  busyEl.textContent = T[lang].thinking; busyEl.classList.add('on');
-  if (!talkMode) say(T[lang].looking);
+  busy = true;
+  if (!opts.walk) { buzz(60); busyEl.textContent = T[lang].thinking; busyEl.classList.add('on'); }
+  if (!talkMode && !opts.walk) say(T[lang].looking);
+  if (opts.where) {
+    if (!loc) statusEl.textContent = T[lang].noGps;
+    await Promise.race([refreshPlace(true), wait(7000)]);
+  }
 
-  const contents = history.map(h => ({ role: h.role, parts: [{ text: h.text }] }));
+  const contents = opts.walk ? [] : history.map(h => ({ role: h.role, parts: [{ text: h.text }] }));
   contents.push({ role: 'user', parts: [
     { inline_data: { mime_type: 'image/jpeg', data: img } },
+    { text: 'CONTEXT: ' + locationContext() },
     { text: question }
   ]});
   const body = JSON.stringify({
@@ -433,7 +472,7 @@ async function askAI(question, onDone) {
     const raw = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(' ').trim();
     if (!raw) throw new Error('empty');
 
-    const { original, reply } = parseAI(raw);
+    const { original, reply, action, place: dest } = parseAI(raw);
     const myCode = T[lang].code;
     const items = [], lines = [];
     original.forEach(o => {
@@ -447,7 +486,17 @@ async function askAI(question, onDone) {
       items.push({ text: r, code: myCode });
       lines.push((items.length > 1 ? '➡️ ' : '') + r);
     }
-    if (!items.length) throw new Error('empty');
+    if (!items.length) {
+      if (opts.walk) { busy = false; busyEl.classList.remove('on'); onDone && onDone(); return; } // nothing new
+      throw new Error('empty');
+    }
+    if (opts.walk) {
+      walkPrev.push(items.map(i => i.text).join(' '));
+      lastAnswer = lines.join('\n'); lastQueue = items;
+      busy = false; busyEl.classList.remove('on'); buzz(40);
+      sayQueue(items, lastAnswer, onDone);
+      return;
+    }
 
     // Save to memory (text only)
     const spoken = items.map(i => i.text).join(' ');
@@ -459,12 +508,20 @@ async function askAI(question, onDone) {
     lastQueue = items;
     buzz([40, 60, 40]);
     busy = false; busyEl.classList.remove('on');
+    if (action === 'navigate' && dest) {
+      if (talkMode) endTalk(false);
+      if (walkMode) endWalk(false);
+      sayQueue(items, lastAnswer + '\n🧭 ' + dest, () => openMaps(dest));
+      return;
+    }
     sayQueue(items, lastAnswer, onDone);
   } catch (e) {
     console.log('AI error', e);
     buzz(300);
     busy = false; busyEl.classList.remove('on');
     const kind = e.kind || 'other';
+    if (opts.walk && kind === 'busy') { statusEl.textContent = T[lang].retrying; setTimeout(() => onDone && onDone(), 4000); return; }
+    if (opts.walk) endWalk(false);
     const msg = kind === 'offline' ? T[lang].netErr : kind === 'key' ? T[lang].keyErr : T[lang].busyErr;
     sayQueue([{ text: msg, code: T[lang].code }], msg + '\n(' + (e.message || e) + ')', onDone);
   }
@@ -515,6 +572,162 @@ async function callGeminiWithBackup(key, body) {
     await wait(1500); // short rest before second round
   }
   throw lastErr || aiError('busy', 'All models busy');
+}
+
+// ---------- Location: GPS + compass + address + nearby places ----------
+let loc = null;            // {lat,lng,acc,speed,heading,t}
+let compass = null;        // degrees, 0 = North (direction the back camera faces)
+let place = { at: null, t: 0, address: '', nearby: [], busy: false };
+
+const rad = Math.PI / 180;
+function distM(a, b) {
+  const R = 6371000, dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+function bearing(a, b) {
+  const y = Math.sin((b.lng - a.lng) * rad) * Math.cos(b.lat * rad);
+  const x = Math.cos(a.lat * rad) * Math.sin(b.lat * rad) - Math.sin(a.lat * rad) * Math.cos(b.lat * rad) * Math.cos((b.lng - a.lng) * rad);
+  return (Math.atan2(y, x) / rad + 360) % 360;
+}
+const DIRS = ['North', 'North-East', 'East', 'South-East', 'South', 'South-West', 'West', 'North-West'];
+function dirName(deg) { return DIRS[Math.round(((deg % 360) + 360) % 360 / 45) % 8]; }
+function relDir(deg) { // relative to where camera faces
+  const d = ((deg % 360) + 360) % 360;
+  if (d < 30 || d > 330) return 'straight ahead';
+  if (d < 70) return 'ahead on the right';
+  if (d < 130) return 'on your right';
+  if (d < 230) return 'behind you';
+  if (d < 290) return 'on your left';
+  return 'ahead on the left';
+}
+function facing() {
+  if (compass !== null) return compass;
+  if (loc && loc.heading != null && !isNaN(loc.heading) && (loc.speed || 0) > 0.5) return loc.heading;
+  return null;
+}
+
+// Heading of the phone's back camera from device orientation (W3C formula)
+function camHeading(alpha, beta, gamma) {
+  const x = beta * rad, y = gamma * rad, z = alpha * rad;
+  const cX = Math.cos(x), cY = Math.cos(y), cZ = Math.cos(z), sX = Math.sin(x), sY = Math.sin(y), sZ = Math.sin(z);
+  const Vx = -cZ * sY - sZ * sX * cY, Vy = -sZ * sY + cZ * sX * cY;
+  let h = Math.atan(Vx / Vy);
+  if (Vy < 0) h += Math.PI; else if (Vx < 0) h += 2 * Math.PI;
+  return h / rad;
+}
+
+async function fetchJSON(url, ms) {
+  const c = new AbortController(); const t = setTimeout(() => c.abort(), ms || 8000);
+  try { const r = await fetch(url, { signal: c.signal, headers: { 'Accept': 'application/json' } }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+
+function onPos(c) {
+  loc = { lat: c.latitude, lng: c.longitude, acc: c.accuracy, speed: c.speed, heading: c.heading, t: Date.now() };
+  refreshPlace(false);
+}
+
+async function startLocation() {
+  try {
+    if (NATIVE && NP.Geolocation) {
+      try { await NP.Geolocation.requestPermissions(); } catch {}
+      await NP.Geolocation.watchPosition({ enableHighAccuracy: true, timeout: 20000, maximumAge: 3000 },
+        (pos, err) => { if (pos && pos.coords) onPos(pos.coords); else if (err) console.log('gps', err); });
+    } else if (navigator.geolocation) {
+      navigator.geolocation.watchPosition(p => onPos(p.coords), e => console.log('gps', e),
+        { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 });
+    }
+  } catch (e) { console.log('gps start', e); }
+  let gotAbsolute = false;
+  window.addEventListener('deviceorientationabsolute', (e) => {
+    if (e.alpha == null) return; gotAbsolute = true; compass = camHeading(e.alpha, e.beta || 0, e.gamma || 0);
+  }, true);
+  window.addEventListener('deviceorientation', (e) => {
+    if (typeof e.webkitCompassHeading === 'number') { compass = e.webkitCompassHeading; return; }
+    if (!gotAbsolute && e.absolute && e.alpha != null) compass = camHeading(e.alpha, e.beta || 0, e.gamma || 0);
+  }, true);
+}
+
+// Address + named places within 200 m (OpenStreetMap, free). Cached: refresh after 40 m move or 90 s.
+async function refreshPlace(force) {
+  if (!loc || place.busy) return;
+  const here = { lat: loc.lat, lng: loc.lng };
+  if (!force && place.at && distM(place.at, here) < 40 && Date.now() - place.t < 90000) return;
+  place.busy = true; place.at = here; place.t = Date.now();
+  const al = lang === 'hi' ? 'hi,en' : lang === 'ta' ? 'ta,en' : 'en';
+  try {
+    const r = await fetchJSON(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${here.lat}&lon=${here.lng}&zoom=18&addressdetails=1&accept-language=${al}`, 8000);
+    if (r && r.display_name) place.address = r.display_name;
+  } catch (e) { console.log('address', e); }
+  try {
+    const q = `[out:json][timeout:8];node(around:200,${here.lat},${here.lng})[name][~"^(amenity|shop|highway|railway|public_transport|tourism|healthcare|office|leisure|historic)$"~"."];out 40;`;
+    const r = await fetchJSON('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(q), 10000);
+    place.nearby = (r.elements || []).map(e => {
+      const g = e.tags || {};
+      return { name: g['name:' + lang] || g.name, kind: (g.highway === 'bus_stop' ? 'bus stop' : (g.amenity || g.shop || g.railway || g.public_transport || g.tourism || g.healthcare || g.office || g.leisure || g.historic || 'place')).replace(/_/g, ' '), lat: e.lat, lng: e.lon };
+    }).filter(p => p.name);
+  } catch (e) { console.log('nearby', e); }
+  place.busy = false;
+}
+
+function nearbyText(max) {
+  if (!loc || !place.nearby.length) return [];
+  const here = { lat: loc.lat, lng: loc.lng }, f = facing();
+  return place.nearby.map(p => ({ p, d: distM(here, p), b: bearing(here, p) }))
+    .sort((a, b) => a.d - b.d).slice(0, max)
+    .map(({ p, d, b }) => `${p.kind} "${p.name}" ${Math.round(d)} m ${f !== null ? relDir(b - f) : 'to the ' + dirName(b)}`);
+}
+
+function locationContext() {
+  const now = new Date();
+  let s = 'TIME: ' + now.toLocaleString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' (India).';
+  const f = facing();
+  if (f !== null) s += ` CAMERA FACING: ${dirName(f)} (${Math.round(f)} degrees).`;
+  if (!loc || Date.now() - loc.t > 120000) return s + ' LOCATION: not available right now (GPS off or weak signal).';
+  s += ` GPS: ${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}, accuracy about ${Math.round(loc.acc || 0)} m.`;
+  if (place.address) s += ` ADDRESS (map): ${place.address}.`;
+  if (loc.speed != null && !isNaN(loc.speed) && loc.speed >= 0) {
+    if (loc.speed < 0.4) s += ' MOVING: standing still.';
+    else s += ` MOVING: about ${Math.round(loc.speed * 3.6)} km/h${loc.heading != null && !isNaN(loc.heading) ? ' towards ' + dirName(loc.heading) : ''}${loc.speed > 3 ? ' (probably in a vehicle)' : ' (walking)'}.`;
+  }
+  const nb = nearbyText(6);
+  if (nb.length) s += ' NEARBY PLACES (map): ' + nb.join('; ') + '.';
+  return s;
+}
+
+// ---------- Google Maps walking navigation ----------
+async function openMaps(dest) {
+  const url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}&travelmode=walking&dir_action=navigate`;
+  try {
+    if (NATIVE && NP.AppLauncher) await NP.AppLauncher.openUrl({ url });
+    else window.open(url, '_blank');
+  } catch (e) { console.log('maps', e); window.open(url, '_blank'); }
+}
+
+// ---------- Walk mode (live, like video) ----------
+let walkMode = false, walkPrev = [];
+function setWalkUI() {
+  const b = $('bWalk');
+  b.classList.toggle('live', walkMode);
+  b.querySelector('b').textContent = walkMode ? T[lang].walkOn : T[lang].walk;
+  b.setAttribute('aria-pressed', walkMode);
+}
+function startWalk() {
+  if (!store.get('key', '')) { say(T[lang].noKey); openSettings(); return; }
+  if (talkMode) endTalk(false);
+  walkMode = true; walkPrev = []; setWalkUI(); keepAwake(true);
+  say(T[lang].walkStart, () => walkTick());
+}
+function endWalk(announce) {
+  walkMode = false; setWalkUI(); if (!talkMode) keepAwake(false);
+  if (announce) say(T[lang].walkEnd);
+}
+function walkTick() {
+  if (!walkMode) return;
+  if (busy) { setTimeout(walkTick, 1000); return; }
+  const prev = walkPrev.slice(-3).join(' | ') || 'nothing yet';
+  askAI(TASKS.walk(prev), () => { if (walkMode) setTimeout(walkTick, 3000); }, { walk: true });
 }
 
 // ---------- Conversation (Talk mode) ----------
@@ -613,12 +826,13 @@ async function startTalk() {
       if (p && p.speechRecognition && p.speechRecognition !== 'granted') { say(T[lang].noMic); return; }
     } catch (e) { console.log('mic perm', e); }
   }
+  if (walkMode) endWalk(false);
   talkMode = true; missCount = 0; setTalkUI(); keepAwake(true);
   say(T[lang].talkStart, () => listen());
 }
 
 function endTalk(announce) {
-  talkMode = false; setTalkUI(); keepAwake(false);
+  talkMode = false; setTalkUI(); if (!walkMode) keepAwake(false);
   try { recog && recog.abort(); } catch {}
   if (NATIVE && NP.SpeechRecognition) { try { NP.SpeechRecognition.stop(); } catch {} }
   recog = null;
@@ -633,7 +847,10 @@ function applyLang(announce) {
   $('bDescribe').querySelector('b').textContent = t.look;
   $('bRead').querySelector('b').textContent = t.read;
   $('bMoney').querySelector('b').textContent = t.money;
-  setTalkUI();
+  $('bDetail').querySelector('b').textContent = t.detail;
+  $('bWhere').querySelector('b').textContent = t.where;
+  setTalkUI(); setWalkUI();
+  place.t = 0; // fetch address again in the new language
   $('bRepeat').textContent = t.repeat;
   $('bStop').textContent = t.stop;
   $('tapHint').textContent = t.tapHint;
@@ -668,20 +885,24 @@ $('setSave').onclick = () => {
 
 // ---------- Buttons ----------
 // In talk mode, button tasks also continue the conversation afterwards
-function runTask(task) {
+function runTask(task, opts) {
+  if (walkMode) endWalk(false);
   if (talkMode) stopListening();
   stopSpeaking();
-  askAI(task, () => { if (talkMode) setTimeout(listen, 250); });
+  askAI(task, () => { if (talkMode) setTimeout(listen, 250); }, opts || {});
 }
 $('camArea').onclick = () => runTask(TASKS.look);
 $('bDescribe').onclick = () => runTask(TASKS.look);
 $('bRead').onclick = () => runTask(TASKS.read);
 $('bMoney').onclick = () => runTask(TASKS.money);
+$('bDetail').onclick = () => runTask(TASKS.detail);
+$('bWhere').onclick = () => runTask(TASKS.where, { where: true });
+$('bWalk').onclick = () => walkMode ? endWalk(true) : startWalk();
 $('bAsk').onclick = () => talkMode ? endTalk(true) : startTalk();
 $('bRepeat').onclick = () => lastQueue.length
   ? sayQueue(lastQueue, lastAnswer, () => { if (talkMode) listen(); })
   : say(T[lang].nothing);
-$('bStop').onclick = () => { stopSpeaking(); if (talkMode) endTalk(); buzz(30); };
+$('bStop').onclick = () => { stopSpeaking(); if (talkMode) endTalk(); if (walkMode) endWalk(); buzz(30); };
 
 // Bluetooth clicker / keyboard
 document.addEventListener('keydown', (e) => {
@@ -690,12 +911,16 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'r') runTask(TASKS.read);
   if (e.key === 'm') runTask(TASKS.money);
   if (e.key === 't') $('bAsk').click();
+  if (e.key === 'w') $('bWalk').click();
+  if (e.key === 'l') $('bWhere').click();
+  if (e.key === 'd') runTask(TASKS.detail);
 });
 
 // ---------- Start ----------
 (async function init() {
   applyLang(false);
   if (NATIVE) checkNativeVoices();
+  startLocation();
   const ok = await startCamera();
   if (!store.get('key', '')) { statusEl.textContent = T[lang].noKey; openSettings(); return; }
   if (ok) { statusEl.textContent = T[lang].welcome; try { say(T[lang].welcome); } catch {} }
