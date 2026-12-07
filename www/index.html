@@ -32,6 +32,10 @@
     background:rgba(255,255,255,.08); border:1px solid var(--line); color:var(--ink); white-space:nowrap; }
   .pill.talk { background:rgba(255,77,77,.18); border-color:var(--red); }
   .pill.walk { background:rgba(61,220,192,.16); border-color:var(--teal); }
+  .pill.ok { border-color:var(--green); color:var(--green); }
+  .pill.warn { border-color:var(--red); color:var(--red); }
+  .top { gap:6px; padding-left:12px; padding-right:12px; } .pill { font-size:14px; padding:6px 9px; } .pills { gap:6px; } .brand { font-size:13px; letter-spacing:.2em; } #gearBtn { width:40px; height:40px; flex:none; }
+  .chk { margin-top:10px; width:100%; font-size:16px; font-weight:700; padding:12px; border-radius:12px; border:1px solid var(--gold); background:transparent; color:var(--gold); }
   #gearBtn { width:44px; height:44px; border-radius:50%; border:1px solid var(--line); background:rgba(255,255,255,.06);
     color:var(--mute); font-size:20px; }
 
@@ -111,6 +115,7 @@
 <header class="top">
   <div class="brand" aria-hidden="true">DRISHTI</div>
   <div class="pills" aria-hidden="true">
+    <span class="pill" id="mapsPill">🗺</span>
     <span class="pill" id="langPill">English</span>
     <span class="pill" id="modePill">● Ready</span>
   </div>
@@ -178,7 +183,8 @@
   <label for="mapsKey">Google Maps key (optional, recommended)</label>
   <input id="mapsKey" type="password" autocomplete="off" placeholder="For best directions, bus and train">
   <small>Turn on "Places API (New)" and "Routes API" in Google Cloud. Without a key, free OpenStreetMap walking directions are used.</small>
-  <small id="keyStatus" style="font-weight:700;color:#fff"></small>
+  <button id="checkKey" class="chk">Check Google Maps key</button>
+  <small id="keyStatus" style="font-weight:700;color:#fff;font-size:15px"></small>
 
   <div class="row"><input type="checkbox" id="volKeys"><label for="volKeys" style="margin:0">Volume buttons control the app (Up = Talk, Down = Look)</label></div>
   <small>When on, phone volume is changed from the phone's settings, not the buttons.</small>
@@ -195,7 +201,7 @@
 
 <script>
 /* ============================================================
-   Drishti – AI Eyes  (v2.3)
+   Drishti – AI Eyes  (v2.4)
    Camera → Gemini Vision → spoken answer in EN / HI / TA
    + hands-free conversation mode with memory
    ============================================================ */
@@ -1455,6 +1461,25 @@ const KEYMSG = {
   ta: { ok: 'Google Maps key வேலை செய்கிறது.', bad: 'Google Maps key வேலை செய்யவில்லை. இலவச மேப் பயன்படுத்தப்படும். உதவியாளரிடம் key சரிபார்க்க சொல்லுங்கள்.' }
 };
 
+async function checkKeyNow() {
+  const k = $('mapsKey').value.trim();
+  if (!k) { $('keyStatus').textContent = 'No key entered – free maps are used.'; return; }
+  $('keyStatus').textContent = 'Checking…';
+  const err = await testMapsKey(k);
+  $('keyStatus').textContent = err ? '❌ ' + err : '✅ Google Maps key is working';
+  say(err ? KEYMSG[lang].bad : KEYMSG[lang].ok);
+}
+// Small map badge in the top bar: 🗺 Google = key saved and working, 🗺 Free = OpenStreetMap
+let mapsOk = null;
+async function updateMapsPill() {
+  const k = gkey(), el = $('mapsPill'); if (!el) return;
+  if (!k) { mapsOk = null; el.textContent = '🗺 Free'; el.className = 'pill'; return; }
+  el.textContent = '🗺 …'; el.className = 'pill';
+  mapsOk = !(await testMapsKey(k));
+  el.textContent = mapsOk ? '🗺 Google' : '🗺 Free';
+  el.className = 'pill ' + (mapsOk ? 'ok' : 'warn');
+}
+
 // ---------- Settings (for a helper) ----------
 function openSettings() {
   $('apiKey').value = store.get('key', '');
@@ -1473,6 +1498,7 @@ function applyVolKeys() {
   if (NATIVE && NP.VolumeKeys) { try { NP.VolumeKeys.setEnabled({ enabled: on }); } catch {} }
 }
 $('setCancel').onclick = () => $('settings').close();
+$('checkKey').onclick = (e) => { e.preventDefault(); checkKeyNow(); };
 $('setSave').onclick = async () => {
   store.set('key', $('apiKey').value.trim());
   store.set('model', $('model').value.trim() || 'gemini-flash-latest');
@@ -1483,19 +1509,21 @@ $('setSave').onclick = async () => {
   const newKey = $('mapsKey').value.trim(), keyChanged = newKey !== store.get('mapsKey', '');
   store.set('mapsKey', newKey);
   store.set('liveAuto', $('liveAuto').checked ? '1' : '0');
+  let keyMsg = '';
   if (newKey && keyChanged) {
     $('setSave').textContent = 'Checking key…';
     const err = await testMapsKey(newKey);
     $('setSave').textContent = 'Save';
     if (err) { $('keyStatus').textContent = '❌ ' + err; say(KEYMSG[lang].bad); return; }   // keep dialog open so helper can fix
     $('keyStatus').textContent = '✅ Working';
-    say(KEYMSG[lang].ok);
+    keyMsg = '✅ ' + KEYMSG[lang].ok + ' ';
   }
   $('settings').close();
   applyVolKeys(); await decideMode(); applyLang(false);
   const auto = () => { if (store.get('liveAuto', '1') === '1') startWalk(true); };
   if (store.get('tutDone', '') !== '1') { store.set('tutDone', '1'); stopSpeaking(); say(buttonMode ? T2[lang].helpBtn : T2[lang].help, auto); }
-  else say(buttonMode ? T2[lang].welcomeBtn : T2[lang].welcome2, auto);
+  else say(keyMsg + (buttonMode ? T2[lang].welcomeBtn : T2[lang].welcome2), auto);
+  updateMapsPill();
 };
 // Gear: blind users may touch it by mistake, so it needs a 2-second hold (a tap only speaks a hint)
 (function gear() {
@@ -1628,6 +1656,7 @@ document.addEventListener('keydown', (e) => {
     }
   }
   await decideMode();
+  updateMapsPill();
   const ok = await startCamera();   // camera permission first…
   startLocation();                  // …then location (never two permission boxes at once)
   if (!store.get('key', '')) { statusEl.textContent = T[lang].noKey; say(T[lang].noKey); openSettings(); return; }
