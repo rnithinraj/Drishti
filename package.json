@@ -1,6 +1,6 @@
 {
   "name": "drishti",
-  "version": "2.6.0",
+  "version": "3.0.0",
   "private": true,
   "description": "Drishti - AI eyes for blind people (EN/HI/TA)",
   "scripts": {
