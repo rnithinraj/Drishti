@@ -35,6 +35,12 @@
   #gearBtn { width:44px; height:44px; border-radius:50%; border:1px solid var(--line); background:rgba(255,255,255,.06);
     color:var(--mute); font-size:20px; }
 
+  /* Active directions banner */
+  #navBar { position:fixed; z-index:5; left:16px; right:16px; top:calc(env(safe-area-inset-top) + 74px);
+    padding:12px 16px; border-radius:16px; background:rgba(61,220,192,.14); border:1px solid var(--teal);
+    font-size:18px; font-weight:700; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
+  #navBar[hidden] { display:none; }
+
   /* Whole-screen gesture pad */
   #pad { position:fixed; inset:0; z-index:3; display:flex; flex-direction:column; align-items:center; justify-content:center;
     padding: 90px 22px 150px; touch-action:none; }
@@ -111,6 +117,8 @@
   <button id="gearBtn" aria-label="Settings, for helper">⚙</button>
 </header>
 
+<div id="navBar" hidden aria-hidden="true"></div>
+
 <main id="pad" role="application" aria-label="Drishti">
   <div class="orb" id="orb" data-state="idle" aria-hidden="true">
     <div class="ring"></div>
@@ -164,6 +172,13 @@
     <option value="buttons">Big buttons</option>
   </select>
 
+  <div class="row"><input type="checkbox" id="liveAuto"><label for="liveAuto" style="margin:0">Start Live Guide when the app opens</label></div>
+  <small>The guide watches and speaks only what matters. Uses one AI call every few seconds.</small>
+
+  <label for="mapsKey">Google Maps key (optional, recommended)</label>
+  <input id="mapsKey" type="password" autocomplete="off" placeholder="For best directions, bus and train">
+  <small>Turn on "Places API (New)" and "Routes API" in Google Cloud. Without a key, free OpenStreetMap walking directions are used.</small>
+
   <div class="row"><input type="checkbox" id="volKeys"><label for="volKeys" style="margin:0">Volume buttons control the app (Up = Talk, Down = Look)</label></div>
   <small>When on, phone volume is changed from the phone's settings, not the buttons.</small>
 
@@ -179,7 +194,7 @@
 
 <script>
 /* ============================================================
-   Drishti – AI Eyes  (v2.0)
+   Drishti – AI Eyes  (v2.2)
    Camera → Gemini Vision → spoken answer in EN / HI / TA
    + hands-free conversation mode with memory
    ============================================================ */
@@ -204,9 +219,9 @@ const T = {
     nothing: 'Nothing said yet.',
     noVoice: 'Note: this phone has no voice for this language. Install it in Google Text-to-Speech settings.',
     settings: 'Settings', meaning: 'Meaning',
-    detail: 'Detail', where: 'Where', walk: 'Walk', walkOn: 'Stop walk',
-    walkStart: 'Walk mode on. I will tell you what changes as you move. Hold the phone in front of you.',
-    walkEnd: 'Walk mode off.',
+    detail: 'Detail', where: 'Where', walk: 'Live', walkOn: 'Stop live',
+    walkStart: 'Live guide on. I am with you. I will tell you what is important as you move. Hold the phone in front of you.',
+    walkEnd: 'Live guide paused. Press and hold to start again.',
     noGps: 'Location is not ready. Please turn on GPS.',
     openingMaps: 'Opening Google Maps for walking directions.',
     busyErr: 'The AI is busy right now. Please try again in a minute.',
@@ -232,9 +247,9 @@ const T = {
     nothing: 'अभी कुछ नहीं बोला।',
     noVoice: 'इस फ़ोन में हिंदी आवाज़ नहीं है। Google Text-to-Speech सेटिंग में डालें।',
     settings: 'सेटिंग', meaning: 'मतलब',
-    detail: 'पूरा देखो', where: 'मैं कहाँ', walk: 'चलो', walkOn: 'चलना बंद',
-    walkStart: 'चलने का मोड चालू। आप चलेंगे तो जो बदलेगा मैं बताऊँगा। फ़ोन सामने पकड़िए।',
-    walkEnd: 'चलने का मोड बंद।',
+    detail: 'पूरा देखो', where: 'मैं कहाँ', walk: 'लाइव', walkOn: 'लाइव बंद',
+    walkStart: 'लाइव गाइड चालू। मैं आपके साथ हूँ। चलते समय ज़रूरी बातें बताऊँगा। फ़ोन सामने पकड़िए।',
+    walkEnd: 'लाइव गाइड रुका। फिर शुरू करने के लिए दबाकर रखें।',
     noGps: 'लोकेशन तैयार नहीं है। GPS चालू करें।',
     openingMaps: 'रास्ते के लिए Google Maps खोल रहा हूँ।',
     busyErr: 'AI अभी व्यस्त है। एक मिनट बाद फिर से कोशिश करें।',
@@ -260,9 +275,9 @@ const T = {
     nothing: 'இன்னும் எதுவும் சொல்லவில்லை.',
     noVoice: 'இந்த போனில் தமிழ் குரல் இல்லை. Google Text-to-Speech செட்டிங்ஸில் சேர்க்கவும்.',
     settings: 'செட்டிங்ஸ்', meaning: 'அர்த்தம்',
-    detail: 'முழு விவரம்', where: 'நான் எங்கே', walk: 'நட', walkOn: 'நடை நிறுத்து',
-    walkStart: 'நடை முறை ஆரம்பம். நீங்கள் நடக்கும்போது மாறுவதை சொல்கிறேன். போனை முன்னால் பிடியுங்கள்.',
-    walkEnd: 'நடை முறை முடிந்தது.',
+    detail: 'முழு விவரம்', where: 'நான் எங்கே', walk: 'நேரலை', walkOn: 'நேரலை நிறுத்து',
+    walkStart: 'நேரலை வழிகாட்டி ஆரம்பம். நான் உங்களுடன் இருக்கிறேன். நடக்கும்போது முக்கியமானதை சொல்வேன். போனை முன்னால் பிடியுங்கள்.',
+    walkEnd: 'நேரலை வழிகாட்டி நிறுத்தப்பட்டது. மீண்டும் தொடங்க அழுத்தி பிடியுங்கள்.',
     noGps: 'இடம் இன்னும் தயார் இல்லை. GPS ஆன் செய்யுங்கள்.',
     openingMaps: 'வழிக்கு Google Maps திறக்கிறேன்.',
     busyErr: 'AI இப்போது பிஸியாக உள்ளது. ஒரு நிமிடம் கழித்து மீண்டும் முயற்சி செய்யுங்கள்.',
@@ -289,7 +304,9 @@ CONTEXT: each turn may include a CONTEXT line with time, GPS address, which way 
 Use it for: where am I, which direction, day or night, what is nearby, how to go somewhere. Give places with distance and direction (ahead, left, right, behind).
 Do not read GPS numbers unless asked. Say "about" for distances; map and GPS can be a little wrong.
 TRAFFIC SIGNALS: say the light colour you see, but ALWAYS add that they must confirm with a person or the signal sound before crossing.
-NAVIGATION: if the person asks to go to, reach, or be guided to a place, set "action" to "navigate" and "place" to the destination (add area/city from CONTEXT if useful), and in "reply" say you are opening Google Maps. Otherwise "action" is "".
+NAVIGATION: you are their guide. If the person asks to go to, reach, or be guided to a place, set "action" to "navigate", "place" to the destination (add area/city from CONTEXT if useful) and "mode" to "walk", "transit" (bus or train) or "drive" (car, auto, taxi, bike). If they say they are already in a vehicle, use "drive" or "transit". In "reply" say in one short sentence that you are starting directions.
+If they ask to stop directions, set "action" to "stop_nav". If they ask "did I reach", "how far", "am I going right", "next turn", answer from the NAVIGATION part of CONTEXT.
+If they clearly ask to open Google Maps, set "action" to "open_maps" and "place". Otherwise "action" is "".
 
 WRITTEN TEXT RULE:
 If your answer includes written words (sign, board, label, letter, bill, screen) that are in a language OTHER than ${langName},
@@ -299,7 +316,7 @@ If the written words are already in ${langName}, or there are no written words, 
 Keep "original" short (max about 40 words in total; if longer, take the most important part).
 
 OUTPUT FORMAT: return ONLY this JSON, nothing else:
-{"original":[{"lang":"<2-letter code like ta, hi, en, te, kn, ml, mr, gu, bn, pa, ur, ar, zh>","text":"<exact words>"}],"reply":"<answer in ${langName}>","action":"","place":""}`;
+{"original":[{"lang":"<2-letter code like ta, hi, en, te, kn, ml, mr, gu, bn, pa, ur, ar, zh>","text":"<exact words>"}],"reply":"<answer in ${langName}>","action":"","place":"","mode":""}`;
 
 const TASKS = {
   look:  'What is in front of me now? Most important thing first.',
@@ -378,8 +395,8 @@ let speakToken = 0;
 function sayQueue(items, displayText, onDone) {
   if (displayText !== null) statusEl.textContent = displayText || items.map(i => i.text).join('\n');
   const my = ++speakToken;
-  setOrb('speaking');
-  const finish = () => { if (my !== speakToken) return; if (orbState === 'speaking') setOrb(baseState()); if (onDone) { const f = onDone; onDone = null; f(); } };
+  setOrb('speaking'); speakingNow = true;
+  const finish = () => { if (my !== speakToken) return; speakingNow = false; if (orbState === 'speaking') setOrb(baseState()); if (onDone) { const f = onDone; onDone = null; f(); } };
 
   if (NATIVE && NP.TextToSpeech) {
     const rate = parseFloat(store.get('rate', '0.95'));
@@ -422,7 +439,7 @@ function sayQueue(items, displayText, onDone) {
 function say(text, onDone) { sayQueue([{ text, code: T[lang].code }], text, onDone); }
 
 function stopSpeaking() {
-  speakToken++;
+  speakToken++; speakingNow = false;
   if (NATIVE && NP.TextToSpeech) { try { NP.TextToSpeech.stop(); } catch {} }
   else { try { speechSynthesis.cancel(); } catch {} }
 }
@@ -499,7 +516,8 @@ function parseAI(raw) {
       original: Array.isArray(j.original) ? j.original.filter(o => o && o.text && String(o.text).trim()) : [],
       reply: String(j.reply || '').trim(),
       action: String(j.action || '').trim().toLowerCase(),
-      place: String(j.place || '').trim()
+      place: String(j.place || '').trim(),
+      mode: String(j.mode || '').trim().toLowerCase()
     };
   } catch { return { original: [], reply: raw.replace(/[*#_`>{}"]/g, '').trim() }; }
 }
@@ -543,7 +561,7 @@ async function askAI(question, onDone, opts = {}) {
     const raw = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(' ').trim();
     if (!raw) throw new Error('empty');
 
-    const { original, reply, action, place: dest } = parseAI(raw);
+    const { original, reply, action, place: dest, mode: tmode } = parseAI(raw);
     const myCode = T[lang].code;
     const items = [], lines = [];
     original.forEach(o => {
@@ -580,9 +598,14 @@ async function askAI(question, onDone, opts = {}) {
     EAR.ready();
     busy = false;
     if (action === 'navigate' && dest) {
-      if (talkMode) endTalk(false);
-      if (walkMode) endWalk(false);
-      sayQueue(items, lastAnswer + '\n🧭 ' + dest, () => openMaps(dest));
+      if (talkMode) endTalk(false, true);
+      startNav(dest, tmode);            // startNav speaks the start of the route itself
+      return;
+    }
+    if (action === 'stop_nav') { endNav(false); }
+    if (action === 'open_maps' && dest) {
+      if (talkMode) endTalk(false, true);
+      sayQueue(items, lastAnswer, () => openMaps(dest));
       return;
     }
     sayQueue(items, lastAnswer, onDone);
@@ -689,6 +712,7 @@ function camHeading(alpha, beta, gamma) {
 }
 
 async function fetchJSON(url, ms) {
+  if (NATIVE && NP.CapacitorHttp) return httpJSON(url, { headers: { 'User-Agent': UA }, timeout: ms || 8000 });
   const c = new AbortController(); const t = setTimeout(() => c.abort(), ms || 8000);
   try { const r = await fetch(url, { signal: c.signal, headers: { 'Accept': 'application/json' } }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); }
   finally { clearTimeout(t); }
@@ -697,6 +721,7 @@ async function fetchJSON(url, ms) {
 function onPos(c) {
   loc = { lat: c.latitude, lng: c.longitude, acc: c.accuracy, speed: c.speed, heading: c.heading, t: Date.now() };
   refreshPlace(false);
+  try { navTick(); } catch (e) { console.log('nav', e); }
 }
 
 async function startLocation() {
@@ -764,7 +789,7 @@ function locationContext() {
   }
   const nb = nearbyText(6);
   if (nb.length) s += ' NEARBY PLACES (map): ' + nb.join('; ') + '.';
-  return s;
+  return s + navContext();
 }
 
 // ---------- Google Maps walking navigation ----------
@@ -778,21 +803,377 @@ async function openMaps(dest) {
 
 // ---------- Walk mode (live, like video) ----------
 let walkMode = false, walkPrev = [];
-function startWalk() {
-  if (!store.get('key', '')) { say(T[lang].noKey); openSettings(); return; }
+function startWalk(silent) {
+  if (!store.get('key', '')) { if (!silent) { say(T[lang].noKey); openSettings(); } return; }
   if (talkMode) endTalk(false);
+  if (walkMode) return;
   walkMode = true; walkPrev = []; setWalkUI(); keepAwake(true);
-  say(T[lang].walkStart, () => walkTick());
+  if (silent) setTimeout(walkTick, 2500); else say(T[lang].walkStart, () => walkTick());
 }
 function endWalk(announce) {
-  walkMode = false; setWalkUI(); if (!talkMode) keepAwake(false);
+  walkMode = false; clearTimeout(walkTimer); setWalkUI(); if (!talkMode) keepAwake(!!nav);
   if (announce) say(T[lang].walkEnd);
 }
+let walkTimer = null;
 function walkTick() {
-  if (!walkMode) return;
-  if (busy) { setTimeout(walkTick, 1000); return; }
+  clearTimeout(walkTimer);
+  if (!walkMode || talkMode) return;
+  if (busy || speakingNow || ($('settings') && $('settings').open)) { walkTimer = setTimeout(walkTick, 800); return; }
+  const inVehicle = loc && (loc.speed || 0) > 5;          // faster than ~18 km/h
   const prev = walkPrev.slice(-3).join(' | ') || 'nothing yet';
-  askAI(TASKS.walk(prev), () => { if (walkMode) setTimeout(walkTick, 3000); }, { walk: true });
+  const task = TASKS.walk(prev) + (inVehicle ? ' The person is inside a vehicle now: only mention something very important (arriving, stop, danger).' : '');
+  askAI(task, () => { if (walkMode) walkTimer = setTimeout(walkTick, inVehicle ? 20000 : 3000); }, { walk: true });
+}
+
+
+// ======================================================================
+// Navigation engine – walking turn-by-turn, bus/train, car/auto tracking
+// Google Maps (Places + Routes) when a Maps key is set, else OpenStreetMap
+// ======================================================================
+const UA = 'Drishti/2.2 (assistive app; github.com/rnithinraj)';
+function gkey() { return (store.get('mapsKey', '') || '').trim(); }
+
+// JSON over native HTTP in the app (no browser CORS limits), fetch in a browser
+async function httpJSON(url, { method = 'GET', headers = {}, body = null, timeout = 12000 } = {}) {
+  if (NATIVE && NP.CapacitorHttp) {
+    const r = await NP.CapacitorHttp.request({ url, method, headers, data: body || undefined, connectTimeout: timeout, readTimeout: timeout });
+    let d = r.data; if (typeof d === 'string') { try { d = JSON.parse(d); } catch {} }
+    if (r.status >= 400) throw new Error((d && d.error && d.error.message) || ('HTTP ' + r.status));
+    return d;
+  }
+  const c = new AbortController(); const t = setTimeout(() => c.abort(), timeout);
+  try {
+    const r = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: c.signal });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((d.error && d.error.message) || ('HTTP ' + r.status));
+    return d;
+  } finally { clearTimeout(t); }
+}
+
+// ---------- Words for directions ----------
+function fmtDist(m) {
+  m = Math.max(0, m || 0);
+  const big = m >= 1000, v = big ? String(Number((m / 1000).toFixed(m >= 10000 ? 0 : 1))) : String(Math.max(10, Math.round(m / 10) * 10));
+  if (lang === 'hi') return v + (big ? ' किलोमीटर' : ' मीटर');
+  if (lang === 'ta') return v + (big ? ' கிலோமீட்டர்' : ' மீட்டர்');
+  return v + (big ? ' kilometres' : ' metres');
+}
+const NAVW = {
+  en: {
+    start: (n, d) => `Starting directions to ${n}. It is about ${d} away.`,
+    inX: (d, i) => `In ${d}, ${i}.`, now: (i) => `Now, ${i}.`, follow: (d) => `Go straight for ${d}.`,
+    onRoute: (d) => `You are on the right way. Next turn in ${d}.`, onRouteEnd: (d) => `You are on the right way. ${d} more to go.`,
+    wrong: 'You are going the wrong way. Please turn around.', off: 'You are off the route. Finding a new way.',
+    arrived: (n) => `You have reached ${n}. Well done.`, near: (n, d) => `${n} is about ${d} away. Get ready.`,
+    ride: (n, d) => `You are about ${d} from ${n}.`, getDown: (n) => `Next stop is ${n}. Get ready to get down.`,
+    take: (t) => `Take the ${t.vehicle || 'transport'} ${t.line}${t.headsign ? ' going towards ' + t.headsign : ''} from ${t.from}. Get down at ${t.to}${t.stops ? ', after ' + t.stops + ' stops' : ''}.${t.dep ? ' It leaves at ' + t.dep + '.' : ''}`,
+    walkAgain: 'Now walk. I will guide you.',
+    notFound: (q) => `Sorry, I could not find ${q}. Please say the name again with the area.`,
+    noRoute: 'Sorry, I could not find a route.', needGps: 'I need your location. Please turn on GPS.',
+    stopped: 'Directions stopped.', longWalk: (d) => `It is ${d} away, too far to walk. I will track the trip and tell you when you are near.`,
+    noTransit: 'Bus and train details need a Google Maps key. For now I will track the distance and tell you when you are near.',
+    status: (n, d) => `Going to ${n}, ${d} left.`
+  },
+  hi: {
+    start: (n, d) => `${n} के लिए रास्ता शुरू। लगभग ${d} दूर है।`,
+    inX: (d, i) => `${d} बाद, ${i}।`, now: (i) => `अभी, ${i}।`, follow: (d) => `${d} सीधे चलें।`,
+    onRoute: (d) => `आप सही रास्ते पर हैं। अगला मोड़ ${d} बाद।`, onRouteEnd: (d) => `आप सही रास्ते पर हैं। अभी ${d} बाकी है।`,
+    wrong: 'आप गलत दिशा में जा रहे हैं। कृपया पीछे मुड़ें।', off: 'आप रास्ते से हट गए हैं। नया रास्ता ढूँढ रहा हूँ।',
+    arrived: (n) => `आप ${n} पहुँच गए। शाबाश।`, near: (n, d) => `${n} लगभग ${d} दूर है। तैयार रहें।`,
+    ride: (n, d) => `आप ${n} से लगभग ${d} दूर हैं।`, getDown: (n) => `अगला स्टॉप ${n} है। उतरने के लिए तैयार रहें।`,
+    take: (t) => `${t.from} से ${t.line} ${t.vehicle || ''} लें${t.headsign ? ', जो ' + t.headsign + ' की ओर जाती है' : ''}। ${t.to} पर उतरें${t.stops ? ', ' + t.stops + ' स्टॉप के बाद' : ''}।${t.dep ? ' यह ' + t.dep + ' बजे निकलती है।' : ''}`,
+    walkAgain: 'अब पैदल चलें। मैं रास्ता बताऊँगा।',
+    notFound: (q) => `माफ़ कीजिए, ${q} नहीं मिला। इलाके के नाम के साथ फिर से बोलिए।`,
+    noRoute: 'माफ़ कीजिए, रास्ता नहीं मिला।', needGps: 'मुझे आपकी लोकेशन चाहिए। GPS चालू करें।',
+    stopped: 'रास्ता बताना बंद।', longWalk: (d) => `यह ${d} दूर है, पैदल के लिए बहुत दूर। मैं सफ़र पर नज़र रखूँगा और पास आने पर बताऊँगा।`,
+    noTransit: 'बस और ट्रेन की जानकारी के लिए Google Maps की चाहिए। अभी मैं दूरी पर नज़र रखूँगा और पास आने पर बताऊँगा।',
+    status: (n, d) => `${n} जा रहे हैं, ${d} बाकी।`
+  },
+  ta: {
+    start: (n, d) => `${n} க்கு வழி ஆரம்பம். சுமார் ${d} தூரம்.`,
+    inX: (d, i) => `${d} கழித்து, ${i}.`, now: (i) => `இப்போது, ${i}.`, follow: (d) => `${d} நேராக செல்லுங்கள்.`,
+    onRoute: (d) => `நீங்கள் சரியான வழியில் இருக்கிறீர்கள். அடுத்த திருப்பம் ${d} கழித்து.`, onRouteEnd: (d) => `நீங்கள் சரியான வழியில் இருக்கிறீர்கள். இன்னும் ${d}.`,
+    wrong: 'நீங்கள் தவறான திசையில் போகிறீர்கள். தயவுசெய்து திரும்புங்கள்.', off: 'நீங்கள் வழியை விட்டு விலகிவிட்டீர்கள். புது வழி தேடுகிறேன்.',
+    arrived: (n) => `நீங்கள் ${n} வந்துவிட்டீர்கள். நல்லது.`, near: (n, d) => `${n} சுமார் ${d} தூரத்தில் உள்ளது. தயாராக இருங்கள்.`,
+    ride: (n, d) => `நீங்கள் ${n} இலிருந்து சுமார் ${d} தூரத்தில் இருக்கிறீர்கள்.`, getDown: (n) => `அடுத்த நிறுத்தம் ${n}. இறங்க தயாராக இருங்கள்.`,
+    take: (t) => `${t.from} இலிருந்து ${t.line} ${t.vehicle || ''} ஏறுங்கள்${t.headsign ? ', இது ' + t.headsign + ' நோக்கி போகும்' : ''}. ${t.to} இல் இறங்குங்கள்${t.stops ? ', ' + t.stops + ' நிறுத்தங்கள் கழித்து' : ''}.${t.dep ? ' இது ' + t.dep + ' க்கு புறப்படும்.' : ''}`,
+    walkAgain: 'இப்போது நடங்கள். நான் வழி சொல்கிறேன்.',
+    notFound: (q) => `மன்னிக்கவும், ${q} கிடைக்கவில்லை. பகுதி பெயருடன் மீண்டும் சொல்லுங்கள்.`,
+    noRoute: 'மன்னிக்கவும், வழி கிடைக்கவில்லை.', needGps: 'உங்கள் இடம் தேவை. GPS ஆன் செய்யுங்கள்.',
+    stopped: 'வழிகாட்டல் நிறுத்தப்பட்டது.', longWalk: (d) => `இது ${d} தூரம், நடக்க மிக தூரம். பயணத்தை கவனித்து அருகில் வரும்போது சொல்கிறேன்.`,
+    noTransit: 'பஸ், ரயில் விவரங்களுக்கு Google Maps key தேவை. இப்போது தூரத்தை கவனித்து அருகில் வரும்போது சொல்கிறேன்.',
+    status: (n, d) => `${n} க்கு போகிறோம், இன்னும் ${d}.`
+  }
+};
+const NW = () => NAVW[lang];
+
+// OpenStreetMap step → simple sentence
+const TURNW = {
+  en: { left: 'turn left', right: 'turn right', 'slight left': 'keep slightly left', 'slight right': 'keep slightly right', 'sharp left': 'turn sharp left', 'sharp right': 'turn sharp right', straight: 'go straight', uturn: 'turn around', arrive: 'you will reach the place' },
+  hi: { left: 'बाएँ मुड़ें', right: 'दाएँ मुड़ें', 'slight left': 'थोड़ा बाएँ रहें', 'slight right': 'थोड़ा दाएँ रहें', 'sharp left': 'पूरा बाएँ मुड़ें', 'sharp right': 'पूरा दाएँ मुड़ें', straight: 'सीधे चलें', uturn: 'पीछे मुड़ें', arrive: 'आप जगह पर पहुँच जाएँगे' },
+  ta: { left: 'இடது பக்கம் திரும்புங்கள்', right: 'வலது பக்கம் திரும்புங்கள்', 'slight left': 'கொஞ்சம் இடது பக்கம் செல்லுங்கள்', 'slight right': 'கொஞ்சம் வலது பக்கம் செல்லுங்கள்', 'sharp left': 'முழுதாக இடது பக்கம் திரும்புங்கள்', 'sharp right': 'முழுதாக வலது பக்கம் திரும்புங்கள்', straight: 'நேராக செல்லுங்கள்', uturn: 'திரும்பி வாருங்கள்', arrive: 'இடத்தை அடைவீர்கள்' }
+};
+function osrmText(s) {
+  const w = TURNW[lang], m = s.maneuver || {}, name = (s.name || '').trim();
+  if (m.type === 'arrive') return w.arrive;
+  if (m.type === 'depart') {
+    if (lang === 'hi') return name ? `${name} पर चलना शुरू करें` : 'चलना शुरू करें';
+    if (lang === 'ta') return name ? `${name} சாலையில் நடக்க ஆரம்பியுங்கள்` : 'நடக்க ஆரம்பியுங்கள்';
+    return name ? `walk along ${name}` : 'start walking';
+  }
+  const verb = w[m.modifier] || w.straight;
+  if (!name) return verb;
+  if (lang === 'hi') return `${name} पर ${verb}`;
+  if (lang === 'ta') return `${name} சாலையில் ${verb}`;
+  return `${verb} onto ${name}`;
+}
+
+// Google encoded polyline → points
+function decodePoly(str) {
+  const pts = []; let i = 0, lat = 0, lng = 0;
+  while (i < str.length) {
+    let b, sh = 0, r = 0; do { b = str.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32); lat += (r & 1) ? ~(r >> 1) : (r >> 1);
+    sh = 0; r = 0; do { b = str.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32); lng += (r & 1) ? ~(r >> 1) : (r >> 1);
+    pts.push({ lat: lat / 1e5, lng: lng / 1e5 });
+  }
+  return pts;
+}
+
+// ---------- Find a place ----------
+async function findPlace(q) {
+  const here = loc ? { lat: loc.lat, lng: loc.lng } : null;
+  if (gkey()) {
+    try {
+      const body = { textQuery: q, languageCode: lang, regionCode: 'IN' };
+      if (here) body.locationBias = { circle: { center: { latitude: here.lat, longitude: here.lng }, radius: 50000 } };
+      const d = await httpJSON('https://places.googleapis.com/v1/places:searchText', { method: 'POST', body,
+        headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': gkey(), 'X-Goog-FieldMask': 'places.displayName,places.location,places.formattedAddress' } });
+      const p = d && d.places && d.places[0];
+      if (p) return { name: (p.displayName && p.displayName.text) || q, address: p.formattedAddress || '', lat: p.location.latitude, lng: p.location.longitude };
+    } catch (e) { console.log('places', e); }
+  }
+  let url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=in&accept-language=${lang},en&q=${encodeURIComponent(q)}`;
+  if (here) url += `&viewbox=${here.lng - 0.7},${here.lat + 0.7},${here.lng + 0.7},${here.lat - 0.7}`;
+  const d = await httpJSON(url, { headers: { 'User-Agent': UA } });
+  const p = d && d[0]; if (!p) return null;
+  return { name: p.name || p.display_name.split(',')[0], address: p.display_name, lat: +p.lat, lng: +p.lon };
+}
+
+// ---------- Get a route ----------
+async function getRoute(dest, mode) {
+  const o = { lat: loc.lat, lng: loc.lng };
+  if (gkey()) {
+    const body = {
+      origin: { location: { latLng: { latitude: o.lat, longitude: o.lng } } },
+      destination: { location: { latLng: { latitude: dest.lat, longitude: dest.lng } } },
+      travelMode: mode === 'transit' ? 'TRANSIT' : mode === 'drive' ? 'DRIVE' : 'WALK',
+      languageCode: lang === 'en' ? 'en-IN' : lang, units: 'METRIC'
+    };
+    const fm = 'routes.distanceMeters,routes.legs.steps.distanceMeters,routes.legs.steps.polyline.encodedPolyline,routes.legs.steps.startLocation,routes.legs.steps.endLocation,routes.legs.steps.navigationInstruction,routes.legs.steps.travelMode,routes.legs.steps.transitDetails';
+    const d = await httpJSON('https://routes.googleapis.com/directions/v2:computeRoutes', { method: 'POST', body,
+      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': gkey(), 'X-Goog-FieldMask': fm } });
+    const r = d && d.routes && d.routes[0]; if (!r) return null;
+    const steps = [];
+    (r.legs || []).forEach(l => (l.steps || []).forEach(s => {
+      let pts = decodePoly((s.polyline && s.polyline.encodedPolyline) || '');
+      const ll = (x) => x && x.latLng ? { lat: x.latLng.latitude, lng: x.latLng.longitude } : null;
+      if (pts.length < 2) pts = [ll(s.startLocation), ll(s.endLocation)].filter(Boolean);
+      const st = { dist: s.distanceMeters || 0, pts, travel: s.travelMode || 'WALK',
+        instr: ((s.navigationInstruction && s.navigationInstruction.instructions) || '').replace(/\n/g, '. ') };
+      if (s.transitDetails) {
+        const t = s.transitDetails, ln = t.transitLine || {}, sd = t.stopDetails || {};
+        st.travel = 'TRANSIT';
+        st.transit = { line: ln.nameShort || ln.name || '', vehicle: (ln.vehicle && ln.vehicle.name && ln.vehicle.name.text) || '',
+          headsign: t.headsign || '', from: (sd.departureStop && sd.departureStop.name) || '', to: (sd.arrivalStop && sd.arrivalStop.name) || '',
+          stops: t.stopCount || 0, dep: (t.localizedValues && t.localizedValues.departureTime && t.localizedValues.departureTime.time && t.localizedValues.departureTime.time.text) || '' };
+      }
+      if (pts.length) steps.push(st);
+    }));
+    return { source: 'google', steps, total: r.distanceMeters || 0 };
+  }
+  if (mode !== 'walk') return { source: 'ride', steps: [], total: distM(o, dest) };
+  const d = await httpJSON(`https://routing.openstreetmap.de/routed-foot/route/v1/driving/${o.lng},${o.lat};${dest.lng},${dest.lat}?overview=false&steps=true&geometries=geojson`, { headers: { 'User-Agent': UA } });
+  const r = d && d.routes && d.routes[0]; if (!r) return null;
+  const steps = [];
+  r.legs.forEach(l => l.steps.forEach(s => {
+    const pts = (s.geometry && s.geometry.coordinates || []).map(([x, y]) => ({ lat: y, lng: x }));
+    if (pts.length) steps.push({ dist: s.distance, pts, travel: 'WALK', instr: osrmText(s) });
+  }));
+  return { source: 'osm', steps, total: r.distance };
+}
+
+// ---------- Route geometry helpers ----------
+function toXY(p, ref) { return { x: (p.lng - ref.lng) * 111320 * Math.cos(ref.lat * rad), y: (p.lat - ref.lat) * 110540 }; }
+function buildNav(dest, mode, r) {
+  const line = []; let along = 0;
+  r.steps.forEach((s, si) => {
+    s.startAlong = along;
+    s.pts.forEach((p, k) => {
+      if (line.length) { const prev = line[line.length - 1]; if (k > 0 || distM(prev, p) > 0.5) along += distM(prev, p); }
+      line.push({ lat: p.lat, lng: p.lng, along, step: si });
+    });
+    s.endAlong = along;
+  });
+  return { dest, mode, source: r.source, steps: r.steps, line, total: r.total || along, stepIdx: 0, said: {}, off: 0,
+    lastReroute: 0, lastWrong: 0, lastReassure: Date.now(), lastRide: Date.now(), rideBands: {}, pending: null, started: Date.now() };
+}
+function projectOnLine(here) {
+  const L = nav.line; let best = { dist: 1e9, along: 0, seg: 0 };
+  for (let i = 0; i < L.length - 1; i++) {
+    const a = toXY(L[i], here), b = toXY(L[i + 1], here);
+    const dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+    let t = len2 ? -(a.x * dx + a.y * dy) / len2 : 0; t = Math.max(0, Math.min(1, t));
+    const px = a.x + t * dx, py = a.y + t * dy, dd = Math.hypot(px, py);
+    if (dd < best.dist) best = { dist: dd, along: L[i].along + t * (L[i + 1].along - L[i].along), seg: i };
+  }
+  return best;
+}
+function angleDiff(a, b) { const d = Math.abs(((a - b) % 360 + 360) % 360); return d > 180 ? 360 - d : d; }
+
+// ---------- Speaking directions (never over a conversation) ----------
+let speakingNow = false;
+function navSay(text, urgent) {
+  if (!text) return;
+  if (talkMode) { if (nav) nav.pending = text; return; }      // say it after the conversation
+  const go = () => { if (urgent || !speakingNow) { if (urgent) stopSpeaking(); EAR.mode(); sayQueue([{ text, code: T[lang].code }], '🧭 ' + text); return true; } return false; };
+  if (go()) return;
+  let tries = 0; const iv = setInterval(() => { if (go() || ++tries > 12) clearInterval(iv); }, 500);
+}
+function updateNavBar(remain) {
+  const b = $('navBar'); if (!b) return;
+  if (!nav) { b.hidden = true; return; }
+  b.hidden = false;
+  b.textContent = '🧭 ' + nav.dest.name + (remain != null ? '  ·  ' + fmtDist(remain) : '');
+}
+
+// ---------- Start / stop ----------
+let nav = null;
+function waitFor(fn, ms) { return new Promise(res => { const t0 = Date.now(); const iv = setInterval(() => { if (fn() || Date.now() - t0 > ms) { clearInterval(iv); res(fn()); } }, 300); }); }
+
+async function startNav(query, mode) {
+  mode = (mode === 'transit' || mode === 'drive') ? mode : 'walk';
+  if (talkMode) endTalk(false);
+  if (!loc) await waitFor(() => loc, 8000);
+  if (!loc) { say(NW().needGps); return; }
+  setOrb('thinking'); statusEl.textContent = '🧭 ' + query;
+  let dest = null; try { dest = await findPlace(query); } catch (e) { console.log('find', e); }
+  if (!dest) { setOrb(baseState()); say(NW().notFound(query)); return; }
+  const far = distM(loc, dest);
+  let note = '';
+  if (mode === 'walk' && far > 8000) { mode = gkey() ? 'transit' : 'drive'; note = NW().longWalk(fmtDist(far)); }
+  if (mode === 'transit' && !gkey()) { mode = 'drive'; note = note || NW().noTransit; }
+  let r = null; try { r = await getRoute(dest, mode); } catch (e) { console.log('route', e); }
+  if (!r || (!r.steps.length && r.source !== 'ride')) {
+    if (mode === 'walk') { setOrb(baseState()); say(NW().noRoute); return; }
+    r = { source: 'ride', steps: [], total: far };
+  }
+  nav = buildNav(dest, mode, r);
+  const parts = [NW().start(dest.name, fmtDist(nav.total))];
+  if (note) parts.push(note);
+  const first = nav.steps[0];
+  if (first && first.travel === 'TRANSIT') { parts.push(NW().take(first.transit)); nav.said['take_0'] = 1; }
+  else if (first) parts.push(first.instr ? first.instr.charAt(0).toUpperCase() + first.instr.slice(1) + '. ' + NW().follow(fmtDist(first.dist)) : NW().follow(fmtDist(first.dist)));
+  setOrb(baseState());
+  updateNavBar(nav.total);
+  sayQueue([{ text: parts.join(' '), code: T[lang].code }], '🧭 ' + parts.join('\n'));
+  if (!walkMode) startWalk(true);                 // the guide stays with you
+}
+function endNav(announce) {
+  nav = null; updateNavBar();
+  if (announce) say(NW().stopped);
+}
+async function reroute() {
+  if (!nav || !loc) return;
+  try {
+    const r = await getRoute(nav.dest, nav.mode);
+    if (r && r.steps.length) {
+      const keep = { dest: nav.dest, mode: nav.mode, lastReroute: Date.now() };
+      nav = buildNav(keep.dest, keep.mode, r); nav.lastReroute = keep.lastReroute;
+      const f = nav.steps[0];
+      navSay((f.instr ? f.instr + '. ' : '') + NW().follow(fmtDist(f.dist)));
+    }
+  } catch (e) { console.log('reroute', e); }
+}
+
+// ---------- Called on every GPS update ----------
+function navTick() {
+  if (!nav || !loc) return;
+  const here = { lat: loc.lat, lng: loc.lng }, now = Date.now();
+  const toDest = distM(here, nav.dest);
+  updateNavBar(toDest);
+  const arriveR = nav.mode === 'walk' ? 20 : 250;
+  if (toDest < Math.max(arriveR, (loc.acc || 0) * 0.8)) { const n = nav.dest.name; endNav(false); navSay(NW().arrived(n), true); return; }
+
+  if (nav.source === 'ride' || !nav.line.length) return rideTick(toDest);
+
+  const p = projectOnLine(here);
+  let i = nav.stepIdx;
+  while (i < nav.steps.length - 1 && p.along >= nav.steps[i].endAlong - 3) i++;
+  const step = nav.steps[i];
+
+  // Bus / train leg: tell which vehicle, then "get ready" near the stop
+  if (step.travel === 'TRANSIT') {
+    nav.stepIdx = i;
+    if (!nav.said['take_' + i]) { nav.said['take_' + i] = 1; navSay(NW().take(step.transit), true); }
+    const stopAt = step.pts[step.pts.length - 1], d = distM(here, stopAt);
+    if (d < 2500 && !nav.said['near_' + i]) { nav.said['near_' + i] = 1; navSay(NW().near(step.transit.to, fmtDist(d))); }
+    if (d < 700 && !nav.said['down_' + i]) { nav.said['down_' + i] = 1; navSay(NW().getDown(step.transit.to), true); }
+    if (d < 150) { nav.stepIdx = Math.min(i + 1, nav.steps.length - 1); if (!nav.said['walk_' + i]) { nav.said['walk_' + i] = 1; navSay(NW().walkAgain); } }
+    return;
+  }
+
+  // Off the route? (3 bad readings in a row) → new route
+  const tol = Math.max(35, (loc.acc || 0) * 1.5);
+  nav.off = p.dist > tol ? nav.off + 1 : 0;
+  if (nav.off >= 3 && now - nav.lastReroute > 20000) { nav.lastReroute = now; nav.off = 0; navSay(NW().off, true); reroute(); return; }
+
+  if (i !== nav.stepIdx) { nav.stepIdx = i; }
+  const toTurn = Math.max(0, step.endAlong - p.along);
+  const next = nav.steps[i + 1];
+  if (next && next.travel !== 'TRANSIT' && next.instr) {
+    if (toTurn <= 50 && toTurn > 18 && !nav.said['pre_' + (i + 1)]) { nav.said['pre_' + (i + 1)] = 1; navSay(NW().inX(fmtDist(toTurn), next.instr)); }
+    else if (toTurn <= 15 && !nav.said['now_' + (i + 1)]) { nav.said['now_' + (i + 1)] = 1; nav.said['pre_' + (i + 1)] = 1; navSay(NW().now(next.instr), true); }
+  } else if (next && next.travel === 'TRANSIT' && toTurn <= 30 && !nav.said['take_' + (i + 1)]) {
+    nav.said['take_' + (i + 1)] = 1; navSay(NW().take(next.transit), true);
+  }
+
+  // Walking the wrong way?
+  const moving = (loc.speed || 0) > 0.6;
+  const heading = moving && loc.heading != null && !isNaN(loc.heading) ? loc.heading : (moving ? facing() : null);
+  if (heading != null && p.seg < nav.line.length - 1) {
+    const rb = bearing(nav.line[p.seg], nav.line[p.seg + 1]);
+    if (angleDiff(heading, rb) > 120 && p.dist < tol && now - nav.lastWrong > 20000) { nav.lastWrong = now; navSay(NW().wrong, true); }
+  }
+
+  // Calm reassurance every ~75 s
+  if (now - nav.lastReassure > 75000 && p.dist < 25) {
+    nav.lastReassure = now;
+    navSay(next ? NW().onRoute(fmtDist(toTurn)) : NW().onRouteEnd(fmtDist(toDest)));
+  }
+}
+
+// Car / auto / bus without route details: distance updates and "get ready"
+function rideTick(toDest) {
+  const now = Date.now(), n = nav.dest.name;
+  for (const band of [20000, 10000, 5000, 2000, 1000]) {
+    if (toDest <= band && !nav.rideBands[band] && nav.total > band) {
+      nav.rideBands[band] = 1; nav.lastRide = now;
+      navSay(band <= 2000 ? NW().near(n, fmtDist(toDest)) : NW().ride(n, fmtDist(toDest)));
+      return;
+    }
+  }
+  if (now - nav.lastRide > 10 * 60000) { nav.lastRide = now; navSay(NW().ride(n, fmtDist(toDest))); }
+}
+
+function navContext() {
+  if (!nav) return '';
+  let s = ` NAVIGATION ACTIVE: going to "${nav.dest.name}" (${nav.dest.address || ''}) by ${nav.mode}.`;
+  if (loc) s += ` Remaining about ${Math.round(distM(loc, nav.dest))} m in a straight line.`;
+  const st = nav.steps[nav.stepIdx], nx = nav.steps[nav.stepIdx + 1];
+  if (st && st.travel === 'TRANSIT') s += ` Now on ${st.transit.vehicle} ${st.transit.line} to ${st.transit.to}.`;
+  else if (nx && nx.instr) s += ` Next instruction: "${nx.instr}".`;
+  if (nav.off) s += ' The person may be off the route.';
+  return s;
 }
 
 // ---------- Conversation (Talk mode) ----------
@@ -885,52 +1266,59 @@ async function startTalk() {
       if (p && p.speechRecognition && p.speechRecognition !== 'granted') { say(T[lang].noMic); return; }
     } catch (e) { console.log('mic perm', e); }
   }
-  if (walkMode) endWalk(false);
+  liveResume = walkMode || liveResume;
+  if (walkMode) { walkMode = false; clearTimeout(walkTimer); }
   talkMode = true; missCount = 0; setTalkUI(); keepAwake(true);
   say(T[lang].talkStart, () => listen());
 }
 
-function endTalk(announce) {
-  talkMode = false; setTalkUI(); if (!walkMode) keepAwake(false);
+let liveResume = false;
+function endTalk(announce, noResume) {
+  talkMode = false; setTalkUI();
   try { recog && recog.abort(); } catch {}
   if (NATIVE && NP.SpeechRecognition) { try { NP.SpeechRecognition.stop(); } catch {} }
   recog = null;
-  if (announce) say(T[lang].talkEnd);
+  const resume = liveResume && !noResume; liveResume = false;
+  const after = () => {
+    if (nav && nav.pending) { const t = nav.pending; nav.pending = null; navSay(t); }
+    if (resume) startWalk(true); else if (!walkMode) keepAwake(!!nav);
+  };
+  if (announce) say(T[lang].talkEnd, after); else after();
 }
 
 // ---------- Extra words for v2 (gestures, help, modes) ----------
 const T2 = {
   en: {
-    langName: 'English', ready: 'Ready', modeTalk: 'Talking', modeWalk: 'Walking',
+    langName: 'English', ready: 'Ready', modeTalk: 'Talking', modeWalk: 'Live',
     welcome2: 'Drishti ready. Tap to look. Double tap to talk. Hold two fingers for help.',
     welcomeBtn: 'Drishti ready. Buttons mode for TalkBack. Volume up to talk, volume down to look.',
-    help: 'Help. Tap once: look. Tap two times: talk. Tap three times: repeat. Swipe up: read text or money. Swipe down: where am I. Swipe right: full detail. Swipe left: change language. Press and hold: walk mode. Tap with two fingers: stop. Volume up: talk. Volume down: look. Hold two fingers to hear this again.',
-    helpBtn: 'Buttons mode. Buttons are: Look, Talk, Read, Where, Detail, Walk, Repeat, Stop, and Language. Volume up: talk. Volume down: look.',
-    hints: 'Tap · Look   ·   2 taps · Talk   ·   3 taps · Repeat\n↑ Read   ·   ↓ Where   ·   → Detail   ·   ← Language\nHold · Walk   ·   2 fingers · Stop   ·   Hold 2 fingers · Help',
+    help: 'Help. Tap once: look. Tap two times: talk. Tap three times: repeat. Swipe up: read text or money. Swipe down: where am I. Swipe right: full detail. Swipe left: change language. Press and hold: live guide on or off. To go somewhere, tap twice and say where. Tap with two fingers: stop. Volume up: talk. Volume down: look. Hold two fingers to hear this again.',
+    helpBtn: 'Buttons mode. Buttons are: Look, Talk, Read, Where, Detail, Live, Repeat, Stop, and Language. To go somewhere, press Talk and say where. Volume up: talk. Volume down: look.',
+    hints: 'Tap · Look   ·   2 taps · Talk   ·   3 taps · Repeat\n↑ Read   ·   ↓ Where   ·   → Detail   ·   ← Language\nHold · Live   ·   2 fingers · Stop   ·   Hold 2 fingers · Help',
     gearHint: 'Settings are for a helper. Press and hold for 2 seconds.',
-    kLook: 'Look', kTalk: 'Talk', kRead: 'Read', kWhere: 'Where', kDetail: 'Detail', kWalk: 'Walk',
+    kLook: 'Look', kTalk: 'Talk', kRead: 'Read', kWhere: 'Where', kDetail: 'Detail', kWalk: 'Live',
     kRepeat: 'Repeat', kStop: 'Stop', kLang: 'Language'
   },
   hi: {
-    langName: 'हिंदी', ready: 'तैयार', modeTalk: 'बातचीत', modeWalk: 'चल रहे हैं',
+    langName: 'हिंदी', ready: 'तैयार', modeTalk: 'बातचीत', modeWalk: 'लाइव',
     welcome2: 'दृष्टि तैयार है। देखने के लिए एक बार छुएँ। बात करने के लिए दो बार छुएँ। मदद के लिए दो उँगलियाँ दबाकर रखें।',
     welcomeBtn: 'दृष्टि तैयार है। TalkBack के लिए बटन मोड। वॉल्यूम ऊपर से बात करें, वॉल्यूम नीचे से देखें।',
-    help: 'मदद। एक बार छुएँ: देखो। दो बार: बात करो। तीन बार: फिर से सुनो। ऊपर सरकाएँ: लिखा हुआ या पैसे पढ़ो। नीचे सरकाएँ: मैं कहाँ हूँ। दाएँ सरकाएँ: पूरा विवरण। बाएँ सरकाएँ: भाषा बदलो। दबाकर रखें: चलने का मोड। दो उँगलियों से छुएँ: रुको। वॉल्यूम ऊपर: बात करो। वॉल्यूम नीचे: देखो। यह मदद फिर सुनने के लिए दो उँगलियाँ दबाकर रखें।',
+    help: 'मदद। एक बार छुएँ: देखो। दो बार: बात करो। तीन बार: फिर से सुनो। ऊपर सरकाएँ: लिखा हुआ या पैसे पढ़ो। नीचे सरकाएँ: मैं कहाँ हूँ। दाएँ सरकाएँ: पूरा विवरण। बाएँ सरकाएँ: भाषा बदलो। दबाकर रखें: लाइव गाइड चालू या बंद। कहीं जाना हो तो दो बार छुएँ और जगह बोलें। दो उँगलियों से छुएँ: रुको। वॉल्यूम ऊपर: बात करो। वॉल्यूम नीचे: देखो। यह मदद फिर सुनने के लिए दो उँगलियाँ दबाकर रखें।',
     helpBtn: 'बटन मोड। बटन हैं: देखो, बात करो, पढ़ो, मैं कहाँ, पूरा देखो, चलो, फिर से, रुको, और भाषा। वॉल्यूम ऊपर: बात करो। वॉल्यूम नीचे: देखो।',
-    hints: 'छुएँ · देखो   ·   2 बार · बात   ·   3 बार · फिर से\n↑ पढ़ो   ·   ↓ मैं कहाँ   ·   → पूरा   ·   ← भाषा\nदबाकर रखें · चलो   ·   2 उँगली · रुको',
+    hints: 'छुएँ · देखो   ·   2 बार · बात   ·   3 बार · फिर से\n↑ पढ़ो   ·   ↓ मैं कहाँ   ·   → पूरा   ·   ← भाषा\nदबाकर रखें · लाइव   ·   2 उँगली · रुको',
     gearHint: 'सेटिंग मददगार के लिए है। 2 सेकंड दबाकर रखें।',
-    kLook: 'देखो', kTalk: 'बात करो', kRead: 'पढ़ो', kWhere: 'मैं कहाँ', kDetail: 'पूरा देखो', kWalk: 'चलो',
+    kLook: 'देखो', kTalk: 'बात करो', kRead: 'पढ़ो', kWhere: 'मैं कहाँ', kDetail: 'पूरा देखो', kWalk: 'लाइव',
     kRepeat: 'फिर से', kStop: 'रुको', kLang: 'भाषा'
   },
   ta: {
-    langName: 'தமிழ்', ready: 'தயார்', modeTalk: 'பேச்சு', modeWalk: 'நடை',
+    langName: 'தமிழ்', ready: 'தயார்', modeTalk: 'பேச்சு', modeWalk: 'நேரலை',
     welcome2: 'திருஷ்டி தயார். பார்க்க ஒரு முறை தொடுங்கள். பேச இரண்டு முறை தொடுங்கள். உதவிக்கு இரண்டு விரலால் அழுத்தி பிடியுங்கள்.',
     welcomeBtn: 'திருஷ்டி தயார். TalkBack க்கு பட்டன் முறை. வால்யூம் மேல்: பேசு. வால்யூம் கீழ்: பார்.',
-    help: 'உதவி. ஒரு முறை தொடுங்கள்: பார். இரண்டு முறை: பேசு. மூன்று முறை: மீண்டும் சொல். மேலே தள்ளுங்கள்: எழுத்து அல்லது பணம் படி. கீழே தள்ளுங்கள்: நான் எங்கே. வலது பக்கம் தள்ளுங்கள்: முழு விவரம். இடது பக்கம் தள்ளுங்கள்: மொழி மாற்று. அழுத்தி பிடியுங்கள்: நடை முறை. இரண்டு விரலால் தொடுங்கள்: நிறுத்து. வால்யூம் மேல்: பேசு. வால்யூம் கீழ்: பார். இதை மீண்டும் கேட்க இரண்டு விரலால் அழுத்தி பிடியுங்கள்.',
+    help: 'உதவி. ஒரு முறை தொடுங்கள்: பார். இரண்டு முறை: பேசு. மூன்று முறை: மீண்டும் சொல். மேலே தள்ளுங்கள்: எழுத்து அல்லது பணம் படி. கீழே தள்ளுங்கள்: நான் எங்கே. வலது பக்கம் தள்ளுங்கள்: முழு விவரம். இடது பக்கம் தள்ளுங்கள்: மொழி மாற்று. அழுத்தி பிடியுங்கள்: நேரலை வழிகாட்டி ஆன் அல்லது ஆஃப். எங்காவது போக, இரண்டு முறை தொட்டு இடத்தை சொல்லுங்கள். இரண்டு விரலால் தொடுங்கள்: நிறுத்து. வால்யூம் மேல்: பேசு. வால்யூம் கீழ்: பார். இதை மீண்டும் கேட்க இரண்டு விரலால் அழுத்தி பிடியுங்கள்.',
     helpBtn: 'பட்டன் முறை. பட்டன்கள்: பார், பேசு, படி, நான் எங்கே, முழு விவரம், நட, மீண்டும், நிறுத்து, மொழி. வால்யூம் மேல்: பேசு. வால்யூம் கீழ்: பார்.',
-    hints: 'தொடு · பார்   ·   2 முறை · பேசு   ·   3 முறை · மீண்டும்\n↑ படி   ·   ↓ நான் எங்கே   ·   → முழு   ·   ← மொழி\nஅழுத்தி பிடி · நட   ·   2 விரல் · நிறுத்து',
+    hints: 'தொடு · பார்   ·   2 முறை · பேசு   ·   3 முறை · மீண்டும்\n↑ படி   ·   ↓ நான் எங்கே   ·   → முழு   ·   ← மொழி\nஅழுத்தி பிடி · நேரலை   ·   2 விரல் · நிறுத்து',
     gearHint: 'செட்டிங்ஸ் உதவியாளருக்கு. 2 வினாடி அழுத்தி பிடியுங்கள்.',
-    kLook: 'பார்', kTalk: 'பேசு', kRead: 'படி', kWhere: 'நான் எங்கே', kDetail: 'முழு விவரம்', kWalk: 'நட',
+    kLook: 'பார்', kTalk: 'பேசு', kRead: 'படி', kWhere: 'நான் எங்கே', kDetail: 'முழு விவரம்', kWalk: 'நேரலை',
     kRepeat: 'மீண்டும்', kStop: 'நிறுத்து', kLang: 'மொழி'
   }
 };
@@ -942,7 +1330,7 @@ function setOrb(s) {
   orbState = s;
   const o = $('orb'); if (!o) return;
   o.dataset.state = s;
-  const icon = { idle: '👁', thinking: '⋯', speaking: '🔊', listening: '🎤', walking: '🚶', error: '!' }[s] || '👁';
+  const icon = { idle: '👁', thinking: '⋯', speaking: '🔊', listening: '🎤', walking: '🛰', error: '!' }[s] || '👁';
   $('orbIcon').textContent = icon;
 }
 function baseState() { return walkMode ? 'walking' : talkMode ? 'listening' : 'idle'; }
@@ -996,7 +1384,7 @@ function refreshLabels() {
   const t = T[lang], u = T2[lang];
   document.documentElement.lang = lang;
   $('langPill').textContent = u.langName;
-  $('modePill').textContent = walkMode ? '🚶 ' + u.modeWalk : talkMode ? '🎤 ' + u.modeTalk : '● ' + u.ready;
+  $('modePill').textContent = walkMode ? '🛰 ' + u.modeWalk : talkMode ? '🎤 ' + u.modeTalk : '● ' + u.ready;
   $('modePill').className = 'pill ' + (walkMode ? 'walk' : talkMode ? 'talk' : '');
   $('hints').textContent = u.hints;
   $('pad').setAttribute('aria-label', u.help);
@@ -1006,7 +1394,7 @@ function refreshLabels() {
   set('kRead', '📖', u.kRead);
   set('kWhere', '📍', u.kWhere);
   set('kDetail', '🔎', u.kDetail);
-  set('kWalk', walkMode ? '⏹' : '🚶', walkMode ? t.walkOn : u.kWalk);
+  set('kWalk', walkMode ? '⏹' : '🛰', walkMode ? t.walkOn : u.kWalk);
   set('kRepeat', '🔁', u.kRepeat);
   set('kStop', '✋', u.kStop);
   set('kLang', '🌐', u.langName); $('kLang').setAttribute('aria-label', u.kLang + ': ' + u.langName);
@@ -1042,6 +1430,8 @@ function openSettings() {
   $('uiMode').value = store.get('uiMode', 'auto');
   $('volKeys').checked = store.get('volKeys', '1') === '1';
   $('langSel').value = lang;
+  $('mapsKey').value = store.get('mapsKey', '');
+  $('liveAuto').checked = store.get('liveAuto', '1') === '1';
   $('settings').showModal();
 }
 function applyVolKeys() {
@@ -1056,10 +1446,13 @@ $('setSave').onclick = async () => {
   store.set('uiMode', $('uiMode').value);
   store.set('volKeys', $('volKeys').checked ? '1' : '0');
   lang = $('langSel').value; store.set('lang', lang);
+  store.set('mapsKey', $('mapsKey').value.trim());
+  store.set('liveAuto', $('liveAuto').checked ? '1' : '0');
   $('settings').close();
   applyVolKeys(); await decideMode(); applyLang(false);
-  if (store.get('tutDone', '') !== '1') { store.set('tutDone', '1'); speakHelp(); }
-  else say(buttonMode ? T2[lang].welcomeBtn : T2[lang].welcome2);
+  const auto = () => { if (store.get('liveAuto', '1') === '1') startWalk(true); };
+  if (store.get('tutDone', '') !== '1') { store.set('tutDone', '1'); stopSpeaking(); say(buttonMode ? T2[lang].helpBtn : T2[lang].help, auto); }
+  else say(buttonMode ? T2[lang].welcomeBtn : T2[lang].welcome2, auto);
 };
 // Gear: blind users may touch it by mistake, so it needs a 2-second hold (a tap only speaks a hint)
 (function gear() {
@@ -1084,7 +1477,7 @@ function repeatLast() {
   else say(T[lang].nothing);
 }
 function stopAll() {
-  stopSpeaking(); if (talkMode) endTalk(false); if (walkMode) endWalk(false);
+  stopSpeaking(); liveResume = false; if (talkMode) endTalk(false, true); if (walkMode) endWalk(false);
   EAR.tick(); setOrb('idle'); statusEl.textContent = '✋';
 }
 function speakHelp() { stopSpeaking(); say(buttonMode ? T2[lang].helpBtn : T2[lang].help); }
@@ -1198,8 +1591,9 @@ document.addEventListener('keydown', (e) => {
   if (ok) {
     const w = buttonMode ? T2[lang].welcomeBtn : T2[lang].welcome2;
     statusEl.textContent = w;
-    if (store.get('tutDone', '') !== '1') { store.set('tutDone', '1'); speakHelp(); }
-    else try { say(w); } catch {}
+    const auto = () => { if (store.get('liveAuto', '1') === '1') startWalk(true); };
+    if (store.get('tutDone', '') !== '1') { store.set('tutDone', '1'); say(buttonMode ? T2[lang].helpBtn : T2[lang].help, auto); }
+    else say(w, auto);
   }
 })();
 
