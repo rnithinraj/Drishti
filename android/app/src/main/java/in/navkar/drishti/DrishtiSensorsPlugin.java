@@ -112,13 +112,34 @@ public class DrishtiSensorsPlugin extends Plugin implements SensorEventListener 
     }
 
     // ---------- SOS ----------
+    private boolean declared(String perm) {
+        try {
+            String[] req = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions;
+            if (req != null) for (String r : req) if (perm.equals(r)) return true;
+        } catch (Exception ignored) {}
+        return false;
+    }
+
     @PluginMethod
     public void requestSosPermissions(PluginCall call) {
+        if (!declared(Manifest.permission.SEND_SMS)) { JSObject r = new JSObject(); r.put("sms", false); r.put("call", false); r.put("limited", true); call.resolve(r); return; }
         if (getPermissionState("sms") == PermissionState.GRANTED && getPermissionState("call") == PermissionState.GRANTED) {
             sosState(call);
             return;
         }
         requestPermissionForAliases(new String[] { "sms", "call" }, call, "sosPermCallback");
+    }
+
+    @PluginMethod
+    public void openSms(PluginCall call) {
+        String to = call.getString("to", ""), text = call.getString("text", "");
+        try {
+            Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + to));
+            i.putExtra("sms_body", text);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getActivity().startActivity(i);
+            call.resolve();
+        } catch (Exception ex) { call.reject("open sms failed: " + ex.getMessage()); }
     }
 
     @PermissionCallback
@@ -135,7 +156,7 @@ public class DrishtiSensorsPlugin extends Plugin implements SensorEventListener 
     public void sendSms(PluginCall call) {
         String to = call.getString("to", ""), text = call.getString("text", "");
         if (to.isEmpty()) { call.reject("no number"); return; }
-        if (getPermissionState("sms") != PermissionState.GRANTED) { call.reject("sms permission not granted"); return; }
+        if (!declared(Manifest.permission.SEND_SMS) || getPermissionState("sms") != PermissionState.GRANTED) { call.reject("sms permission not granted"); return; }
         try {
             SmsManager sms;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) sms = getContext().getSystemService(SmsManager.class);
@@ -153,7 +174,7 @@ public class DrishtiSensorsPlugin extends Plugin implements SensorEventListener 
         String to = call.getString("to", "");
         if (to.isEmpty()) { call.reject("no number"); return; }
         try {
-            boolean direct = getPermissionState("call") == PermissionState.GRANTED;
+            boolean direct = declared(Manifest.permission.CALL_PHONE) && getPermissionState("call") == PermissionState.GRANTED;
             Intent i = new Intent(direct ? Intent.ACTION_CALL : Intent.ACTION_DIAL, Uri.parse("tel:" + to));
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             getActivity().startActivity(i);

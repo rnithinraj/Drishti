@@ -197,7 +197,7 @@
 
   <label for="sosNumber">Emergency contact number (SOS)</label>
   <input id="sosNumber" type="text" inputmode="tel" autocomplete="off" placeholder="e.g. 98xxxxxxxx">
-  <small>After a fall with no answer, or "help me" / three-finger hold, Drishti sends an SMS with location and calls this number.</small>
+  <small>After a fall with no answer, or "help me" / three-finger hold, Drishti sends an SMS with location and calls this number. (Normal version: the message and dialer open ready – press Send / Call. "SOS-full" version: sends and calls by itself.)</small>
   <label for="userName">User's name (for the SOS message)</label>
   <input id="userName" type="text" autocomplete="off" placeholder="Name">
 
@@ -230,7 +230,7 @@
 
 <script>
 /* ============================================================
-   Drishti – AI Eyes  (v3.1 – includes Home mode)
+   Drishti – AI Eyes  (v3.2)
    Camera → Gemini Vision → spoken answer in EN / HI / TA
    + hands-free conversation mode with memory
    ============================================================ */
@@ -1276,6 +1276,7 @@ const SW = {
     fallOk: 'Okay, good. I will not call.', sosCount: 'Calling for help in 10 seconds. Tap the screen to cancel.',
     sosSend: 'Sending a help message with your location and calling now.', sosNo: 'No emergency number is saved. Please ask your helper to add one in settings.',
     sosFail: 'I could not send the message. Please call for help.',
+    sosPressSend: 'The help message is ready. Press the send button at the bottom right of the screen.', sosPressCall: 'Now press the green call button at the bottom centre of the screen.',
     horn: 'Vehicle horn close by. Be careful.', siren: 'Siren nearby. Ambulance or police may be coming.', train: 'Train sound nearby. Stay away from the track.',
     dog: 'Dog barking nearby.', alarm: 'An alarm is ringing nearby.',
     pocket: 'Camera is covered. Live guide is waiting.',
@@ -1290,6 +1291,7 @@ const SW = {
     fallOk: 'ठीक है। कॉल नहीं करूँगा।', sosCount: '10 सेकंड में मदद के लिए कॉल करूँगा। रोकने के लिए स्क्रीन छुएँ।',
     sosSend: 'आपकी लोकेशन के साथ मदद का संदेश भेज रहा हूँ और कॉल कर रहा हूँ।', sosNo: 'कोई इमरजेंसी नंबर सेव नहीं है। मददगार से सेटिंग में नंबर डलवाएँ।',
     sosFail: 'संदेश नहीं भेज पाया। कृपया मदद के लिए कॉल करें।',
+    sosPressSend: 'मदद का संदेश तैयार है। स्क्रीन के नीचे दाईं ओर भेजें बटन दबाएँ।', sosPressCall: 'अब स्क्रीन के नीचे बीच में हरा कॉल बटन दबाएँ।',
     horn: 'पास में गाड़ी का हॉर्न। सावधान रहें।', siren: 'पास में सायरन। एम्बुलेंस या पुलिस आ सकती है।', train: 'पास में ट्रेन की आवाज़। पटरी से दूर रहें।',
     dog: 'पास में कुत्ता भौंक रहा है।', alarm: 'पास में अलार्म बज रहा है।',
     pocket: 'कैमरा ढका है। लाइव गाइड रुका है।',
@@ -1304,6 +1306,7 @@ const SW = {
     fallOk: 'சரி. அழைக்க மாட்டேன்.', sosCount: '10 வினாடியில் உதவிக்கு அழைப்பேன். நிறுத்த திரையை தொடுங்கள்.',
     sosSend: 'உங்கள் இடத்துடன் உதவி செய்தி அனுப்பி அழைக்கிறேன்.', sosNo: 'அவசர எண் சேமிக்கப்படவில்லை. உதவியாளரிடம் செட்டிங்ஸில் எண் சேர்க்க சொல்லுங்கள்.',
     sosFail: 'செய்தி அனுப்ப முடியவில்லை. உதவிக்கு அழையுங்கள்.',
+    sosPressSend: 'உதவி செய்தி தயார். திரையின் கீழ் வலது பக்கம் அனுப்பு பட்டனை அழுத்துங்கள்.', sosPressCall: 'இப்போது திரையின் கீழ் நடுவில் பச்சை அழைப்பு பட்டனை அழுத்துங்கள்.',
     horn: 'அருகில் வாகன ஹாரன். கவனமாக இருங்கள்.', siren: 'அருகில் சைரன். ஆம்புலன்ஸ் அல்லது போலீஸ் வரலாம்.', train: 'அருகில் ரயில் சத்தம். தண்டவாளத்திலிருந்து விலகி இருங்கள்.',
     dog: 'அருகில் நாய் குரைக்கிறது.', alarm: 'அருகில் அலாரம் ஒலிக்கிறது.',
     pocket: 'கேமரா மூடப்பட்டுள்ளது. நேரலை வழிகாட்டி காத்திருக்கிறது.',
@@ -1451,8 +1454,13 @@ async function triggerSOS(reason) {
   const why = reason === 'fall' ? 'may have FALLEN and did not respond' : 'asked for HELP';
   const text = `SOS from Drishti: ${who} ${why}. Location: ${where}. Time: ${new Date().toLocaleString('en-IN')}`;
   if (NATIVE && NP.DrishtiSensors) {
-    try { await NP.DrishtiSensors.sendSms({ to: num, text }); } catch (e) { console.log('sms', e); say(SWL().sosFail); }
-    setTimeout(() => { try { NP.DrishtiSensors.callNumber({ to: num }); } catch (e) { console.log('call', e); } }, 4000);
+    let auto = true;
+    try { await NP.DrishtiSensors.sendSms({ to: num, text }); } catch (e) { console.log('sms', e); auto = false; }
+    if (auto) { setTimeout(() => { try { NP.DrishtiSensors.callNumber({ to: num }); } catch (e) { console.log('call', e); } }, 4000); return; }
+    // This phone/app version cannot send by itself: open the message ready to send, then the dialer
+    try { await NP.DrishtiSensors.openSms({ to: num, text }); } catch (e) { console.log('open sms', e); }
+    say(SWL().sosPressSend);
+    setTimeout(() => { try { NP.DrishtiSensors.callNumber({ to: num }); say(SWL().sosPressCall); } catch (e) { console.log('call', e); } }, 15000);
   } else {
     window.open('sms:' + num + '?body=' + encodeURIComponent(text));
   }
