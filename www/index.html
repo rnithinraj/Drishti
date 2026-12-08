@@ -158,6 +158,9 @@
   <input id="apiKey" type="password" autocomplete="off" placeholder="Paste key here">
   <small>Free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Saved only on this phone.</small>
 
+  <button id="checkAI" class="chk">Check Gemini key</button>
+  <small id="aiStatus" style="white-space:pre-line;color:#fff;font-size:14px"></small>
+
   <label for="langSel">Language</label>
   <select id="langSel">
     <option value="en">English</option>
@@ -180,13 +183,13 @@
   </select>
 
   <div class="row"><input type="checkbox" id="liveAuto"><label for="liveAuto" style="margin:0">Start Live Guide when the app opens</label></div>
-  <small>The guide watches all the time. Uses one AI call every few seconds.</small>
+  <small>The guide watches all the time. On-phone alerts are instant; the cloud AI looks every 6 s while walking, every 20 s when still.</small>
 
   <label for="liveTalk">How much should Live Guide talk?</label>
   <select id="liveTalk">
     <option value="quiet">Quiet – only changes and dangers</option>
-    <option value="normal">Normal – also a short update every 30 seconds</option>
-    <option value="chatty">Chatty – short update every 12 seconds</option>
+    <option value="normal">Normal – also a short update every 45 seconds</option>
+    <option value="chatty">Chatty – short update every 15 seconds</option>
   </select>
 
   <label for="mapsKey">Google Maps key (optional, recommended)</label>
@@ -230,7 +233,7 @@
 
 <script>
 /* ============================================================
-   Drishti – AI Eyes  (v3.2)
+   Drishti – AI Eyes  (v3.3)
    Camera → Gemini Vision → spoken answer in EN / HI / TA
    + hands-free conversation mode with memory
    ============================================================ */
@@ -261,6 +264,7 @@ const T = {
     noGps: 'Location is not ready. Please turn on GPS.',
     openingMaps: 'Opening Google Maps for walking directions.',
     busyErr: 'The AI is busy right now. Please try again in a minute.',
+    quotaErr: 'The free AI limit is used up for now. I will rest and try again in a few minutes. Instant alerts still work. For no limits, add billing to the Gemini key.',
     keyErr: 'The Gemini key is wrong or expired. Please check it in settings.',
     retrying: 'AI is busy, trying again…',
     stopWords: ['stop', 'bye', 'goodbye', 'end', 'exit', 'thank you that is all']
@@ -289,6 +293,7 @@ const T = {
     noGps: 'लोकेशन तैयार नहीं है। GPS चालू करें।',
     openingMaps: 'रास्ते के लिए Google Maps खोल रहा हूँ।',
     busyErr: 'AI अभी व्यस्त है। एक मिनट बाद फिर से कोशिश करें।',
+    quotaErr: 'मुफ़्त AI की सीमा अभी ख़त्म हो गई है। कुछ मिनट बाद फिर कोशिश करूँगा। तुरंत चेतावनियाँ काम करती रहेंगी। बिना सीमा के लिए Gemini की में बिलिंग जोड़ें।',
     keyErr: 'Gemini की गलत है या खत्म हो गई है। सेटिंग में देखें।',
     retrying: 'AI व्यस्त है, फिर से कोशिश कर रहा हूँ…',
     stopWords: ['रुको', 'बंद करो', 'बंद', 'बस', 'धन्यवाद बस', 'stop', 'ruko', 'bas']
@@ -317,6 +322,7 @@ const T = {
     noGps: 'இடம் இன்னும் தயார் இல்லை. GPS ஆன் செய்யுங்கள்.',
     openingMaps: 'வழிக்கு Google Maps திறக்கிறேன்.',
     busyErr: 'AI இப்போது பிஸியாக உள்ளது. ஒரு நிமிடம் கழித்து மீண்டும் முயற்சி செய்யுங்கள்.',
+    quotaErr: 'இலவச AI வரம்பு இப்போது முடிந்துவிட்டது. சில நிமிடங்களில் மீண்டும் முயற்சிப்பேன். உடனடி எச்சரிக்கைகள் வேலை செய்யும். வரம்பு இல்லாமல் இருக்க Gemini key க்கு பில்லிங் சேர்க்கவும்.',
     keyErr: 'Gemini key தவறு அல்லது காலாவதி. செட்டிங்ஸில் பாருங்கள்.',
     retrying: 'AI பிஸி, மீண்டும் முயற்சிக்கிறேன்…',
     stopWords: ['நிறுத்து', 'நிறுத்துங்கள்', 'போதும்', 'சரி போதும்', 'stop', 'bye']
@@ -664,6 +670,13 @@ async function askAI(question, onDone, opts = {}) {
     EAR.error(); setOrb('error');
     busy = false;
     const kind = e.kind || 'other';
+    if (kind === 'quota') {
+      liveRestUntil = Date.now() + 5 * 60000;           // Live guide rests 5 minutes
+      const say1 = !quotaSaid || Date.now() - quotaSaid > 10 * 60000;
+      if (say1) quotaSaid = Date.now();
+      if (opts.walk) { statusEl.textContent = '😴 ' + T[lang].quotaErr + '\n(' + e.message + ')'; if (say1) sayQueue([{ text: T[lang].quotaErr, code: T[lang].code }], null, onDone); else onDone && onDone(); return; }
+      sayQueue([{ text: T[lang].quotaErr, code: T[lang].code }], T[lang].quotaErr + '\n(' + e.message + ')', onDone); return;
+    }
     if (opts.walk && kind === 'busy') {
       liveErr++;
       statusEl.textContent = T[lang].retrying;
@@ -690,10 +703,11 @@ async function callGeminiWithBackup(key, body, rounds, fast) {
   rounds = rounds || 2;
   const mine = (store.get('model', 'gemini-flash-latest') || '').trim() || 'gemini-flash-latest';
   const order = fast ? [...new Set([goodFast, ...FAST_MODELS, goodModel, mine].filter(Boolean))] : [...new Set([goodModel, mine, ...BACKUP_MODELS].filter(Boolean))];
-  let lastErr = null, toldBusy = false;
+  let lastErr = null, toldBusy = false, sawQuota = null;
 
   for (let round = 0; round < rounds; round++) {
     for (const model of order) {
+      if ((modelBlock[model] || 0) > Date.now()) continue;      // resting after limit / not available
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 20000);
@@ -711,7 +725,17 @@ async function callGeminiWithBackup(key, body, rounds, fast) {
         if (res.status === 400 && /thinking/i.test(m) && body.includes('thinkingConfig')) { body = stripThinking(body); lastErr = aiError('busy', m); continue; }
         // Wrong / expired key → no point trying other models
         if (res.status === 401 || res.status === 403 || /api key/i.test(m)) throw aiError('key', m);
-        // Busy, rate-limited, server error or model not found → try next model
+        // Limit reached → rest this model (1 min for per-minute limits, 1 hour for daily limits)
+        if (res.status === 429 || /quota|RESOURCE_EXHAUSTED|rate limit/i.test(m)) {
+          const daily = /per.?day|PerDay|daily/i.test(m);
+          modelBlock[model] = Date.now() + (daily ? 3600000 : 65000);
+          sawQuota = aiError('quota', model + ': ' + m.split('\n')[0].slice(0, 160)); lastErr = sawQuota;
+          continue;
+        }
+        // Model name not available for this key → skip it for the rest of the session
+        if (res.status === 404 || /not found|not supported/i.test(m)) { modelBlock[model] = Infinity; lastErr = aiError('busy', model + ': ' + m.slice(0, 120)); continue; }
+        if (res.status === 503) modelBlock[model] = Date.now() + 20000;
+        // Busy or server error → try next model
         lastErr = aiError('busy', model + ': ' + m);
         if (!toldBusy && (res.status === 503 || res.status === 429)) {
           toldBusy = true;
@@ -724,10 +748,40 @@ async function callGeminiWithBackup(key, body, rounds, fast) {
       } finally { clearTimeout(timer); }
       await wait(600);
     }
+    if (sawQuota) break;                          // do not hammer when limits are reached
     await wait(1500); // short rest before second round
   }
+  if (sawQuota && order.every(m => (modelBlock[m] || 0) > Date.now())) throw sawQuota;
   throw lastErr || aiError('busy', 'All models busy');
 }
+const modelBlock = {};
+
+// Settings → "Check Gemini key": test every model once and show the result
+async function checkGeminiKey() {
+  const key = ($('apiKey').value || store.get('key', '')).trim(), out = $('aiStatus');
+  if (!key) { out.textContent = 'No Gemini key entered.'; return; }
+  out.textContent = 'Checking…';
+  const models = [...new Set([...FAST_MODELS, ...BACKUP_MODELS, (store.get('model', '') || '').trim()].filter(Boolean))];
+  const lines = [];
+  for (const m of models) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(key)}`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply with OK' }] }], generationConfig: { maxOutputTokens: 5 } }) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { lines.push('✅ ' + m); delete modelBlock[m]; }
+      else { const msg = ((d.error && d.error.message) || ('HTTP ' + r.status)).split('\n')[0];
+        lines.push('❌ ' + m + ' – ' + (r.status === 429 ? 'LIMIT REACHED: ' : '') + msg.slice(0, 140)); }
+    } catch (e) { lines.push('❌ ' + m + ' – no internet / ' + (e.message || e)); }
+    out.textContent = lines.join('\n');
+  }
+  const ok = lines.filter(l => l.startsWith('✅')).length;
+  say(ok ? AIMSG[lang].ok(ok) : AIMSG[lang].bad);
+}
+const AIMSG = {
+  en: { ok: (n) => `${n} AI models are working.`, bad: 'No AI model is working with this key right now. See the reasons on the screen.' },
+  hi: { ok: (n) => `${n} AI मॉडल काम कर रहे हैं।`, bad: 'इस की से अभी कोई AI मॉडल काम नहीं कर रहा। कारण स्क्रीन पर देखें।' },
+  ta: { ok: (n) => `${n} AI மாடல்கள் வேலை செய்கின்றன.`, bad: 'இந்த key உடன் இப்போது எந்த AI மாடலும் வேலை செய்யவில்லை. காரணத்தை திரையில் பாருங்கள்.' }
+};
 
 // ---------- Location: GPS + compass + address + nearby places ----------
 let loc = null;            // {lat,lng,acc,speed,heading,t}
@@ -876,17 +930,18 @@ function endWalk(announce) {
   walkMode = false; clearTimeout(walkTimer); setWalkUI(); if (!talkMode) keepAwake(!!nav);
   if (announce) say(T[lang].walkEnd);
 }
-let walkTimer = null, lastLiveSpoke = 0, liveErr = 0;
+let walkTimer = null, lastLiveSpoke = 0, liveErr = 0, liveRestUntil = 0, quotaSaid = 0;
 function softTick() { try { unlockAudio(); if (!actx) return; const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = 1800; o.connect(g); g.connect(actx.destination); g.gain.setValueAtTime(0.03, actx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + 0.05); o.start(); o.stop(actx.currentTime + 0.06); } catch {} }
 function walkTick() {
   clearTimeout(walkTimer);
   if (!walkMode || talkMode) return;
   if (busy || speakingNow || pocket || fallPending || ($('settings') && $('settings').open)) { walkTimer = setTimeout(walkTick, 800); return; }
+  if (Date.now() < liveRestUntil) { walkTimer = setTimeout(walkTick, 15000); return; }   // AI limit: on-phone alerts still work
   const inVehicle = loc && (loc.speed || 0) > 5;          // faster than ~18 km/h
   const still = !loc || (loc.speed || 0) < 0.4;
   const prev = walkPrev.slice(-3).join(' | ') || 'nothing yet';
   const level = store.get('liveTalk', 'normal');
-  const gap = { quiet: 0, normal: 30000, chatty: 12000 }[level] || 30000;
+  const gap = { quiet: 0, normal: 45000, chatty: 15000 }[level] || 45000;
   let task;
   if (!walkPrev.length) task = TASKS.liveFirst;
   else {
@@ -896,7 +951,7 @@ function walkTick() {
   if (inVehicle) task += ' The person is inside a vehicle now: only mention something very important (arriving, stop, danger).';
   softTick();
   statusEl.textContent = T2[lang].watching;
-  const next = inVehicle ? 20000 : still ? 5000 : 3000;
+  const next = inVehicle ? 30000 : still ? (level === 'chatty' ? 12000 : 20000) : 6000;
   askAI(task, () => { if (walkMode) walkTimer = setTimeout(walkTick, next); }, { walk: true });
 }
 
@@ -2451,6 +2506,7 @@ $('setCancel').onclick = () => $('settings').close();
 $('homeRec').onclick = (e) => { e.preventDefault(); $('settings').close(); homeRecordStart(); };
 $('homeClear').onclick = (e) => { e.preventDefault(); homeClear(); $('homeStatus').textContent = 'No home map yet.'; };
 $('checkKey').onclick = (e) => { e.preventDefault(); checkKeyNow(); };
+$('checkAI').onclick = (e) => { e.preventDefault(); checkGeminiKey(); };
 $('setSave').onclick = async () => {
   store.set('key', $('apiKey').value.trim());
   store.set('model', $('model').value.trim() || 'gemini-flash-latest');
